@@ -80,6 +80,7 @@ function renderAuth(mode = "login", msg = "") {
       <ul class="features">${feats.map(([i, t]) => `<li><span>${svg(i)}</span>${t}</li>`).join("")}</ul>
     </section>
     <section class="auth-main"><div class="auth-card">
+      <a class="linkbtn" href="#" style="text-decoration:none">← Découvrir Kuizo</a>
       ${mode === "reset" ? `
         <h2>Mot de passe oublié</h2>
         <p class="hint">Entre ton e-mail : tu vas recevoir un lien pour en choisir un nouveau.</p>
@@ -114,7 +115,11 @@ function renderAuth(mode = "login", msg = "") {
         ${mode === "login" ? '<button class="linkbtn" id="forgot">Mot de passe oublié ?</button>' : '<p class="hint">Tu as été invité par ton patron ? Inscris-toi avec l\'adresse e-mail qu\'il a utilisée : tu rejoindras ton restaurant automatiquement.</p>'}`}
     </div></section></div>`;
 
-  $app.querySelectorAll("[data-mode]").forEach((b) => b.addEventListener("click", () => renderAuth(b.dataset.mode)));
+  $app.querySelectorAll("[data-mode]").forEach((b) => b.addEventListener("click", () => {
+    const h = b.dataset.mode === "signup" ? "#inscription" : "#connexion";
+    if (location.hash !== h) history.replaceState(null, "", h);
+    renderAuth(b.dataset.mode);
+  }));
   document.getElementById("back-login")?.addEventListener("click", () => renderAuth("login"));
   document.getElementById("forgot")?.addEventListener("click", () => renderAuth("reset"));
   document.getElementById("google")?.addEventListener("click", async () => {
@@ -197,8 +202,9 @@ function renderOnboard(msg = "") {
     });
     if (error) return renderOnboard(`<p class="error">${esc(frError(error))}</p>`);
     try { localStorage.setItem("kuizo.rid", data); } catch {}
-    location.hash = "#equipe";
-    start();
+    await loadMemberships();
+    state.rid = data;
+    renderTeamSetup();
   });
   document.getElementById("o-refresh").addEventListener("click", start);
   document.getElementById("o-logout").addEventListener("click", () => sb.auth.signOut());
@@ -400,17 +406,180 @@ function renderSettings(el, msg = "") {
   document.getElementById("s-new")?.addEventListener("click", () => renderOnboard());
 }
 
+/* ---------- Page de présentation (avant connexion) ---------- */
+function renderLanding() {
+  const feats = [
+    ["box", "Stock et dates de péremption", "Ajoute tes produits à la main ou en scannant le code-barres. Kuizo te prévient avant qu'un produit manque ou périme."],
+    ["truck", "Commandes aux fournisseurs", "Kuizo prépare la commande de chaque fournisseur avec ce qu'il faut racheter. Le chef valide, la commande part par e-mail."],
+    ["book", "Coût de chaque plat", "Entre tes recettes : Kuizo calcule le coût par portion et ta marge, et te prévient quand un prix d'achat la fait baisser."],
+    ["cal", "Planning de l'équipe", "Fais le planning de la semaine, vois les dispos de chacun, laisse l'équipe échanger ses services et pointer."]
+  ];
+  const who = ["Bistrots et brasseries", "Restaurants indépendants", "Restaurants gastronomiques", "Food trucks et snacks"];
+  const stock = [["Crème liquide 35 %", "2 L", "Périme demain", "warn"], ["Tomates anciennes", "4 kg", "OK", "ok"], ["Farine T55", "1,5 kg", "Sous le seuil", "bad"], ["Beurre doux", "3 kg", "OK", "ok"], ["Saint-Marcellin", "6 pièces", "Périme dans 2 j", "warn"]];
+  $app.innerHTML = `<div class="land">
+    <header class="l-nav">
+      <a class="brand" href="#"><div class="logo-mark">K</div>Kuizo</a>
+      <nav><a href="#fonctions">Fonctions</a><a href="#comment">Comment ça marche</a></nav>
+      <div class="l-nav-btns"><a class="btn ghost small" href="#connexion">Se connecter</a><a class="btn primary small" href="#inscription">Créer mon compte</a></div>
+    </header>
+
+    <section class="l-hero">
+      <div class="l-hero-txt">
+        <h1>Toute ta brigade dans une seule appli.</h1>
+        <p>Kuizo aide les restaurants à gérer le stock, les commandes, le coût des plats et le planning de l'équipe. Sur ordinateur, tablette et téléphone.</p>
+        <div class="btns"><a class="btn primary" href="#inscription">Créer mon compte</a><a class="btn ghost" href="#fonctions">Voir les fonctions</a></div>
+        <p class="hint">Tu crées ton restaurant, tu ajoutes ton équipe, c'est parti.</p>
+      </div>
+      <div class="l-mock" aria-label="Aperçu de l'écran de stock de Kuizo">
+        <div class="mock-top"><span></span><span></span><span></span><b>Stock · La Tonnelle</b></div>
+        <div class="mock-body">
+          <div class="mock-alert">${svg("box")}<div><strong>2 produits à utiliser vite</strong><small>Crème liquide, Saint-Marcellin</small></div></div>
+          <ul>${stock.map(([n, q, s, c]) => `<li><span>${n}</span><span class="q">${q}</span><span class="tag ${c}">${s}</span></li>`).join("")}</ul>
+        </div>
+        <p class="mock-note">Aperçu, données d'exemple</p>
+      </div>
+    </section>
+
+    <section class="l-band" id="fonctions">
+      <div class="l-in">
+        <h2>Ce que Kuizo fait pour toi</h2>
+        <div class="l-feats">${feats.map(([i, t, d]) => `<article><span class="l-ico">${svg(i)}</span><h3>${t}</h3><p>${d}</p></article>`).join("")}</div>
+        <div class="l-ai"><div><strong>Bientôt : le plat du jour avec tes restes</strong><p>Une IA regarde ce qu'il te reste en stock et ce qui va périmer, puis te propose des idées de plats avec la recette, le coût et un prix conseillé.</p></div></div>
+      </div>
+    </section>
+
+    <section class="l-band alt" id="comment">
+      <div class="l-in">
+        <h2>Prêt en trois étapes</h2>
+        <ol class="l-steps">
+          <li><b>1</b><h3>Crée ton compte</h3><p>Avec ton e-mail, en une minute.</p></li>
+          <li><b>2</b><h3>Crée ton restaurant</h3><p>Tu en deviens le patron.</p></li>
+          <li><b>3</b><h3>Ajoute ton équipe</h3><p>Tu notes les e-mails de tes cuisiniers et serveurs. Chacun voit ce qui le concerne.</p></li>
+        </ol>
+        <div class="l-roles">
+          <div><span class="role patron">Patron</span><p>Voit et gère tout.</p></div>
+          <div><span class="role cuisine">Cuisine</span><p>Stock, commandes, fiches techniques, planning.</p></div>
+          <div><span class="role salle">Salle</span><p>Son planning, ses dispos, le pointage.</p></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="l-band">
+      <div class="l-in l-who"><h2>Pensé pour</h2><ul>${who.map((w) => `<li>${w}</li>`).join("")}</ul></div>
+    </section>
+
+    <section class="l-cta">
+      <div class="l-in">
+        <h2>Kuizo se construit avec les restaurateurs.</h2>
+        <p>Les fonctions arrivent une par une. Crée ton compte pour l'essayer dès maintenant et donner ton avis.</p>
+        <a class="btn primary" href="#inscription">Créer mon compte</a>
+      </div>
+    </section>
+
+    <footer class="l-foot"><span class="brand"><div class="logo-mark">K</div>Kuizo</span><span>L'appli des équipes de restaurant</span><a href="#connexion">Se connecter</a></footer>
+  </div>`;
+}
+
+/* ---------- Étape : ajouter toute l'équipe ---------- */
+function renderTeamSetup(msg = "") {
+  const r = resto();
+  const row = (i) => `<div class="ts-row" data-i="${i}">
+    <input class="ts-name" maxlength="60" placeholder="Prénom" aria-label="Prénom">
+    <input class="ts-email" type="email" placeholder="email@exemple.fr" aria-label="E-mail">
+    <select class="ts-role" aria-label="Rôle"><option value="cuisine">Cuisine</option><option value="salle">Salle</option><option value="patron">Patron</option></select>
+    <button type="button" class="ts-del" aria-label="Retirer cette ligne">×</button>
+  </div>`;
+  $app.innerHTML = `<div class="onboard"><div class="stack" style="max-width:720px;width:100%">
+    <div class="brand" style="justify-content:center"><div class="logo-mark">K</div>Kuizo</div>
+    <form class="card stack wide" id="f-team">
+      <p class="hint" style="margin:0">Étape 2 sur 2 · ${esc(r?.name)}</p>
+      <h2>Ajoute ton équipe</h2>
+      <p class="hint" style="margin:0">Note le prénom, l'e-mail et le rôle de chaque personne. Quand elle créera son compte avec cet e-mail, elle rejoindra ${esc(r?.name)} automatiquement.</p>
+      <div class="ts-head"><span>Prénom</span><span>E-mail</span><span>Rôle</span><span></span></div>
+      <div id="ts-rows">${[0, 1, 2].map(row).join("")}</div>
+      <button type="button" class="btn ghost small" id="ts-add" style="justify-self:start">+ Ajouter une personne</button>
+      <div id="ts-msg">${msg}</div>
+      <div class="ts-actions"><button class="btn primary">Inviter mon équipe</button><button type="button" class="linkbtn" id="ts-skip">Je le ferai plus tard</button></div>
+    </form>
+  </div></div>`;
+  let n = 3;
+  const rows = document.getElementById("ts-rows");
+  document.getElementById("ts-add").addEventListener("click", () => {
+    rows.insertAdjacentHTML("beforeend", row(n++));
+    rows.lastElementChild.querySelector(".ts-name").focus();
+  });
+  rows.addEventListener("click", (e) => {
+    if (!e.target.classList.contains("ts-del")) return;
+    if (rows.children.length > 1) e.target.closest(".ts-row").remove();
+    else e.target.closest(".ts-row").querySelectorAll("input").forEach((i) => (i.value = ""));
+  });
+  document.getElementById("ts-skip").addEventListener("click", () => { location.hash = "#accueil"; renderShell(); });
+  document.getElementById("f-team").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const box = document.getElementById("ts-msg");
+    const mine = (state.session.user.email || "").toLowerCase();
+    const list = [], problems = [], seen = new Set();
+    [...rows.children].forEach((rw, k) => {
+      const name = rw.querySelector(".ts-name").value.trim();
+      const email = rw.querySelector(".ts-email").value.trim().toLowerCase();
+      if (!name && !email) return;
+      if (!name) return problems.push(`Ligne ${k + 1} : il manque le prénom.`);
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return problems.push(`Ligne ${k + 1} : l'e-mail n'est pas valide.`);
+      if (email === mine) return problems.push(`Ligne ${k + 1} : c'est ton adresse, tu fais déjà partie du restaurant.`);
+      if (seen.has(email)) return problems.push(`Ligne ${k + 1} : cet e-mail est déjà dans la liste.`);
+      seen.add(email);
+      list.push({ restaurant_id: state.rid, display_name: name, email, role: rw.querySelector(".ts-role").value });
+    });
+    if (problems.length) { box.innerHTML = `<p class="error">${problems.map(esc).join("<br>")}</p>`; return; }
+    if (!list.length) { box.innerHTML = '<p class="error">Remplis au moins une ligne, ou clique sur « Je le ferai plus tard ».</p>'; return; }
+    const btn = e.target.querySelector(".btn.primary"); btn.disabled = true;
+    const { error } = await sb.from("invitations").insert(list);
+    if (error) { btn.disabled = false; box.innerHTML = `<p class="error">${esc(frError(error))}</p>`; return; }
+    renderTeamDone(list);
+  });
+  rows.querySelector(".ts-name").focus();
+}
+
+function renderTeamDone(list) {
+  const r = resto();
+  const url = location.origin + location.pathname;
+  const text = `Salut ! On utilise Kuizo à ${r?.name || "notre restaurant"}. Crée ton compte ici avec ton adresse e-mail (celle que tu m'as donnée) : ${url}`;
+  $app.innerHTML = `<div class="onboard"><div class="stack" style="max-width:560px;width:100%">
+    <div class="brand" style="justify-content:center"><div class="logo-mark">K</div>Kuizo</div>
+    <div class="card stack">
+      <h2>${list.length} invitation${list.length > 1 ? "s" : ""} prête${list.length > 1 ? "s" : ""}</h2>
+      <ul class="people">${list.map((p) => `<li><div class="avatar">${esc(initials(p.display_name))}</div><div class="who"><strong>${esc(p.display_name)}</strong><small>${esc(p.email)}</small></div><span class="role ${esc(p.role)}">${ROLES[p.role]}</span></li>`).join("")}</ul>
+      <p class="hint" style="margin:0">Dernière étape : envoie ce message à ton équipe, par SMS ou WhatsApp.</p>
+      <div class="msgbox" id="td-text">${esc(text)}</div>
+      <button class="btn ghost" id="td-copy">Copier le message</button>
+      <button class="btn primary" id="td-go">Aller sur Kuizo</button>
+    </div>
+  </div></div>`;
+  document.getElementById("td-copy").addEventListener("click", async () => {
+    try { await navigator.clipboard.writeText(text); toast("Message copié"); }
+    catch { const s = window.getSelection(), rg = document.createRange(); rg.selectNodeContents(document.getElementById("td-text")); s.removeAllRanges(); s.addRange(rg); toast("Sélectionne et copie le message"); }
+  });
+  document.getElementById("td-go").addEventListener("click", () => { location.hash = "#accueil"; renderShell(); });
+}
+
 /* ---------- Démarrage ---------- */
 async function start() {
   if (state.recovery) return renderAuth("newpass");
-  if (!state.session) return renderAuth("login");
+  if (!state.session) {
+    if (location.hash === "#inscription") return renderAuth("signup");
+    if (location.hash === "#connexion") return renderAuth("login");
+    return renderLanding();
+  }
   try { await loadMemberships(); }
   catch (e) { $app.innerHTML = `<div class="onboard"><div class="card stack"><h2>Oups</h2><p class="error">${esc(frError(e))}</p><button class="btn primary" onclick="location.reload()">Réessayer</button></div></div>`; return; }
   if (!state.memberships.length) return renderOnboard();
   renderShell();
 }
 
-window.addEventListener("hashchange", () => { if (state.session && me()) renderShell(); });
+window.addEventListener("hashchange", () => {
+  if (state.session && me()) return renderShell();
+  if (!state.session && !state.recovery && !/access_token|error=/.test(location.hash)) start();
+});
 
 let lastUser = undefined;
 sb.auth.onAuthStateChange((event, session) => {
