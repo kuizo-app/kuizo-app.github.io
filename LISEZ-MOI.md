@@ -1,68 +1,37 @@
-# Kuizo, étape 1 : la base
+# Kuizo
 
-Ce dossier contient la première version de Kuizo : la connexion, la création du restaurant, l'invitation de l'équipe et les rôles (patron, cuisine, salle).
+L'appli des équipes de restaurant : stock, commandes, coût des plats et planning.
 
-## Ce qu'il y a dedans
+Site : https://kuizo-app.github.io/
 
-- `index.html` : la page de l'appli
-- `css/style.css` : le design Inox
-- `js/app.js` : tout le fonctionnement
-- `js/config.js` : l'adresse et la clé de ton projet Supabase, à remplir
-- `supabase/schema.sql` : la base de données, avec la sécurité
+## Les fichiers
 
-## Mise en route (environ 15 minutes)
+- `index.html` : la page du site, avec l'animation d'ouverture
+- `style.css` : le design (palette Potager : vert forêt, menthe, corail)
+- `app.js` : tout le fonctionnement (présentation, connexion, restaurant, équipe, rôles)
+- `config.js` : l'adresse du projet Supabase et la clé publique (publishable)
+- `schema.sql` : la base de données et ses règles de sécurité, à lancer dans Supabase > SQL Editor
 
-### 1. Créer le projet Supabase
+Ne mets jamais la clé « secret » ou « service_role » de Supabase dans ces fichiers.
 
-1. Va sur supabase.com et crée un **nouveau projet** nommé `kuizo`. Garde celui de Kapsul séparé.
-2. Choisis la région **West EU (Paris)**.
+## Ce qui marche aujourd'hui
 
-### 2. Créer la base de données
+1. Page de présentation, avec les boutons « Créer mon compte » et « Se connecter »
+2. Inscription et connexion par e-mail, et mot de passe oublié
+3. Création du restaurant : le créateur devient patron
+4. Ajout de toute l'équipe d'un coup (prénom, e-mail, rôle), avec un message à envoyer par SMS ou WhatsApp
+5. Rôles Patron, Cuisine et Salle : chacun voit seulement ce qui le concerne
+6. Page Équipe : inviter, changer un rôle, retirer quelqu'un
 
-1. Dans Supabase, ouvre **SQL Editor**, puis **New query**.
-2. Colle tout le contenu de `supabase/schema.sql` et clique sur **Run**.
-3. Le message « Success. No rows returned » doit s'afficher. Tu peux relancer le fichier sans risque si besoin.
+## Réglages Supabase
 
-### 3. Brancher l'appli
+- Authentication > URL Configuration : Site URL et Redirect URL = `https://kuizo-app.github.io/`
+- Connexion Google : pas encore branchée
 
-1. Dans Supabase, ouvre **Project Settings**, puis **API**.
-2. Copie la **Project URL** et la clé **anon public**.
-3. Colle-les dans `js/config.js`, à la place de `COLLE_ICI…`.
+## Mettre à jour le site
 
-La clé « anon public » peut être visible sur le site : c'est normal, la sécurité est gérée dans la base. Ne mets **jamais** la clé « service_role » dans ce fichier.
+Après une modification, augmente le numéro `?v=` dans `index.html` (par exemple `?v=3` devient `?v=4`). Comme ça, les navigateurs chargent tout de suite la nouvelle version.
 
-### 4. Mettre en ligne sur GitHub Pages
+## Prochaine étape
 
-1. Crée un dépôt GitHub `kuizo` et mets-y tous les fichiers du dossier.
-2. Va dans **Settings**, puis **Pages**, choisis la branche `main` et le dossier `/ (root)`.
-3. L'adresse sera du type `https://TON-COMPTE.github.io/kuizo/`.
-
-### 5. Régler les adresses dans Supabase
-
-1. Ouvre **Authentication**, puis **URL Configuration**.
-2. Dans **Site URL**, mets l'adresse GitHub Pages de Kuizo.
-3. Dans **Redirect URLs**, ajoute la même adresse. Sans ça, les liens de confirmation et de mot de passe oublié ne marchent pas.
-
-### 6. Connexion avec Google (facultatif)
-
-C'est le même réglage que pour Kapsul. Ouvre **Authentication**, puis **Providers**, puis **Google**, et mets l'identifiant et le secret de ton projet Google Cloud. Ajoute aussi l'adresse de Kuizo dans les origines autorisées côté Google.
-
-## Tester l'étape 1
-
-1. Inscris-toi, confirme ton e-mail, puis crée ton restaurant : tu es patron.
-2. Dans **Équipe**, invite une deuxième adresse e-mail à toi avec le rôle **Cuisine**.
-3. Dans une fenêtre de navigation privée, inscris-toi avec cette deuxième adresse : tu arrives directement dans le restaurant, avec le menu de la cuisine.
-4. Invite une troisième adresse en **Salle** : elle ne voit que l'accueil, le planning et les réglages.
-5. Change un rôle et retire un membre depuis le compte patron.
-
-## Comment marchent les invitations
-
-Le patron note le prénom, l'e-mail et le rôle de la personne. Il lui envoie ensuite le lien de Kuizo, par SMS ou WhatsApp. Quand la personne crée son compte avec cet e-mail et le confirme, elle rejoint le restaurant automatiquement. L'envoi automatique de l'e-mail d'invitation viendra plus tard.
-
-## Sécurité déjà en place
-
-- Chacun ne voit que les restaurants dont il fait partie.
-- Seul le patron peut inviter, changer un rôle ou retirer quelqu'un.
-- Un employé ne peut ni changer son rôle, ni passer dans un autre restaurant.
-- Il reste toujours au moins un patron par restaurant.
-- Une invitation n'est acceptée qu'avec un e-mail confirmé.
+Étape 2 : le stock (saisie à la main, scan du code-barres, dates de péremption, alertes).
