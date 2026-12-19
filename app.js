@@ -11,6 +11,23 @@ const cfg = window.KUIZO_CONFIG || {};
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const initials = (name) => (String(name || "?").trim().split(/\s+/).map((p) => p[0]).slice(0, 2).join("") || "?").toUpperCase();
 const ROLES = { patron: "Patron", cuisine: "Cuisine", salle: "Salle" };
+/* Poste affiché : Cuisinier, Serveur, ou ce que le patron a écrit (Plongeur, Barman…) */
+const posteOf = (p) => p?.job_title || { patron: "Patron", cuisine: "Cuisinier", salle: "Serveur" }[p?.role] || "";
+const posteHtml = () => `<span class="poste"><select class="ps-sel" aria-label="Poste"><option value="cuisine">Cuisinier</option><option value="salle">Serveur</option><option value="autre">Autre poste…</option></select><span class="ps-other" hidden><input class="ps-title" maxlength="40" placeholder="Plongeur, barman, chef de rang…" aria-label="Nom du poste"><select class="ps-acc" aria-label="Ce que cette personne voit"><option value="cuisine">Voit la cuisine (stock, commandes)</option><option value="salle">Voit la salle (planning)</option></select></span></span>`;
+function wirePostes(root) {
+  root.addEventListener("change", (e) => {
+    if (!e.target.classList.contains("ps-sel")) return;
+    const o = e.target.closest(".poste").querySelector(".ps-other");
+    o.hidden = e.target.value !== "autre";
+    if (!o.hidden) o.querySelector(".ps-title").focus();
+  });
+}
+function readPoste(box) {
+  const v = box.querySelector(".ps-sel").value;
+  if (v !== "autre") return { role: v, job_title: v === "cuisine" ? "Cuisinier" : "Serveur" };
+  const t = box.querySelector(".ps-title").value.trim().slice(0, 40);
+  return t ? { role: box.querySelector(".ps-acc").value, job_title: t } : null;
+}
 let toastTimer;
 function toast(msg) {
   const t = document.getElementById("toast");
@@ -160,7 +177,7 @@ async function loadMemberships() {
   const joined = await sb.rpc("accept_invitations");
   if (joined.data > 0) toast(joined.data > 1 ? "Tu as rejoint tes restaurants" : "Tu as rejoint ton restaurant");
   const { data, error } = await sb.from("members")
-    .select("restaurant_id, role, display_name, restaurants(id, name, city, owner_id, plan, is_demo)")
+    .select("restaurant_id, role, display_name, job_title, restaurants(id, name, city, owner_id, plan, is_demo)")
     .eq("user_id", state.session.user.id)
     .order("created_at");
   if (error) throw error;
@@ -234,7 +251,7 @@ function renderShell() {
       <div class="resto-pick"><small>Restaurant</small><strong>${esc(resto()?.name)}</strong>${picker}</div>
       <nav class="nav">${allowed.map((p) => `<a href="#${p.id}" ${p.id === page.id ? 'aria-current="page"' : ""}>${svg(p.icon)}${p.label}${p.soon ? '<span class="soon">bientôt</span>' : ""}</a>`).join("")}</nav>
       <div class="side-foot">
-        <div class="me"><div class="avatar">${esc(initials(m.display_name))}</div><div><strong>${esc(m.display_name)}</strong><small>${ROLES[m.role]}</small></div></div>
+        <div class="me"><div class="avatar">${esc(initials(m.display_name))}</div><div><strong>${esc(m.display_name)}</strong><small>${esc(posteOf(m))}</small></div></div>
         <button class="btn ghost small" id="logout">Se déconnecter</button>
       </div>
     </aside>
@@ -323,8 +340,8 @@ function renderSoon(el, page) {
 /* ---------- Équipe ---------- */
 async function loadTeam() {
   const [t, i] = await Promise.all([
-    sb.from("members").select("user_id, role, display_name, created_at").eq("restaurant_id", state.rid).order("created_at"),
-    sb.from("invitations").select("id, email, role, display_name, created_at").eq("restaurant_id", state.rid).order("created_at")
+    sb.from("members").select("user_id, role, display_name, job_title, created_at").eq("restaurant_id", state.rid).order("created_at"),
+    sb.from("invitations").select("id, email, role, display_name, job_title, created_at").eq("restaurant_id", state.rid).order("created_at")
   ]);
   if (t.error) throw t.error;
   if (i.error) throw i.error;
@@ -335,7 +352,8 @@ async function renderTeam(el, msg = "") {
   el.innerHTML = `<div class="page-head"><div><h1>Équipe</h1><p>Invite tes employés et choisis ce que chacun peut voir.</p></div></div><p class="hint">Chargement…</p>`;
   try { await loadTeam(); } catch (e) { el.innerHTML += `<p class="error">${esc(frError(e))}</p>`; return; }
   const uid = state.session.user.id;
-  const roleSelect = (cur, attrs) => `<select ${attrs} aria-label="Rôle">${Object.entries(ROLES).map(([k, v]) => `<option value="${k}" ${k === cur ? "selected" : ""}>${v}</option>`).join("")}</select>`;
+  const ACCES = { patron: "Accès patron (tout)", cuisine: "Accès cuisine", salle: "Accès salle" };
+  const roleSelect = (cur, attrs) => `<select ${attrs} aria-label="Ce que cette personne voit">${Object.entries(ACCES).map(([k, v]) => `<option value="${k}" ${k === cur ? "selected" : ""}>${v}</option>`).join("")}</select>`;
   const appUrl = location.origin + location.pathname;
   el.innerHTML = `<div class="page-head"><div><h1>Équipe</h1><p>Invite tes employés et choisis ce que chacun peut voir.</p></div></div>
     <div class="grid2">
@@ -344,19 +362,20 @@ async function renderTeam(el, msg = "") {
         <form class="invite-form" id="f-inv">
           <div class="row2">
             <label class="field">Prénom<input id="i-name" maxlength="60" required placeholder="Sam"></label>
-            <label class="field">Rôle${roleSelect("cuisine", 'id="i-role"')}</label>
+            <label class="field">E-mail<input id="i-email" type="email" required placeholder="sam@exemple.fr"></label>
           </div>
-          <label class="field">E-mail<input id="i-email" type="email" required placeholder="sam@exemple.fr"></label>
+          <div class="field">Poste${posteHtml()}</div>
           <button class="btn primary">Inviter</button>
         </form>
         ${msg}
-        <p class="hint" style="margin:0"><b>Cuisine</b> : stock, commandes, fiches techniques, planning. <b>Salle</b> : planning uniquement. <b>Patron</b> : tout.</p>
+        <p class="hint" style="margin:0"><b>Cuisinier</b> : stock, commandes, fiches techniques, planning. <b>Serveur</b> : planning. Pour un autre poste (plongeur, barman…), écris-le et choisis ce que la personne voit.</p>
       </div>
       <div class="card stack">
         <h3>Membres (${state.team.length})</h3>
         <ul class="people">${state.team.map((p) => `<li>
           <div class="avatar">${esc(initials(p.display_name))}</div>
-          <div class="who"><strong>${esc(p.display_name)}${p.user_id === uid ? " (toi)" : ""}</strong><small>Depuis le ${new Date(p.created_at).toLocaleDateString("fr-FR")}</small></div>
+          <div class="who"><strong>${esc(p.display_name)}${p.user_id === uid ? " (toi)" : ""}</strong><small>${esc(posteOf(p))} · depuis le ${new Date(p.created_at).toLocaleDateString("fr-FR")}</small></div>
+          <button class="btn ghost small m-poste" data-uid="${esc(p.user_id)}">Poste</button>
           ${roleSelect(p.role, `data-uid="${esc(p.user_id)}" class="m-role"`)}
           ${p.user_id === uid ? "" : `<button class="btn danger small m-del" data-uid="${esc(p.user_id)}" data-name="${esc(p.display_name)}">Retirer</button>`}
         </li>`).join("")}</ul>
@@ -364,7 +383,7 @@ async function renderTeam(el, msg = "") {
         <ul class="people">${state.invites.map((v) => `<li>
           <div class="avatar" style="background:var(--acier-clair);color:var(--acier)">${esc(initials(v.display_name))}</div>
           <div class="who"><strong>${esc(v.display_name)}</strong><small>${esc(v.email)}</small></div>
-          <span class="role ${esc(v.role)}">${ROLES[v.role] || ""}</span>
+          <span class="role ${esc(v.role)}">${esc(posteOf(v))}</span>
           <button class="btn danger small i-del" data-id="${esc(v.id)}">Annuler</button>
         </li>`).join("")}</ul>
         <div class="stack" style="gap:8px"><p class="hint" style="margin:0">Envoie ce lien à tes invités. Ils créent leur compte avec l'e-mail que tu as noté et rejoignent ${esc(resto()?.name)} tout seuls.</p>
@@ -377,10 +396,27 @@ async function renderTeam(el, msg = "") {
     const name = document.getElementById("i-name").value.trim();
     const email = document.getElementById("i-email").value.trim().toLowerCase();
     if (email === (state.session.user.email || "").toLowerCase()) return renderTeam(el, '<p class="error">C\'est ton adresse : tu fais déjà partie du restaurant.</p>');
-    const { error } = await sb.from("invitations").insert({ restaurant_id: state.rid, email, role: document.getElementById("i-role").value, display_name: name });
+    const po = readPoste(document.getElementById("f-inv"));
+    if (!po) return toast("Écris le nom du poste");
+    const { error } = await sb.from("invitations").insert({ restaurant_id: state.rid, email, role: po.role, job_title: po.job_title, display_name: name });
     if (error) return renderTeam(el, `<p class="error">${esc(frError(error))}</p>`);
     renderTeam(el, `<p class="ok">${esc(name)} est invité. Envoie-lui le lien de Kuizo : en créant son compte avec ${esc(email)}, il rejoindra ton restaurant.</p>`);
   });
+  wirePostes(document.getElementById("f-inv"));
+  el.querySelectorAll(".m-poste").forEach((b) => b.addEventListener("click", () => {
+    const p = state.team.find((x) => x.user_id === b.dataset.uid);
+    sheet(`<h2>Poste de ${esc(p.display_name)}</h2><form class="stack" id="mp"><label class="field">Poste<input id="mp-t" maxlength="40" required value="${esc(posteOf(p))}" placeholder="Cuisinier, serveur, plongeur…"></label><button class="btn primary">Enregistrer</button></form>`, (box, close) => {
+      box.querySelector("#mp").addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const t = box.querySelector("#mp-t").value.trim();
+        if (!t) return;
+        const { error } = await sb.from("members").update({ job_title: t }).eq("restaurant_id", state.rid).eq("user_id", p.user_id);
+        if (error) return toast(frError(error));
+        close(); toast("Poste enregistré");
+        if (p.user_id === uid) { await loadMemberships(); renderShell(); } else renderTeam(el);
+      });
+    });
+  }));
   el.querySelectorAll(".m-role").forEach((s) => s.addEventListener("change", async () => {
     const { error } = await sb.from("members").update({ role: s.value }).eq("restaurant_id", state.rid).eq("user_id", s.dataset.uid);
     if (error) { toast(frError(error)); return renderTeam(el); }
@@ -1464,7 +1500,7 @@ function renderTeamSetup(msg = "") {
   const row = (i) => `<div class="ts-row" data-i="${i}">
     <input class="ts-name" maxlength="60" placeholder="Prénom" aria-label="Prénom">
     <input class="ts-email" type="email" placeholder="email@exemple.fr" aria-label="E-mail">
-    <select class="ts-role" aria-label="Rôle"><option value="cuisine">Cuisine</option><option value="salle">Salle</option><option value="patron">Patron</option></select>
+    ${posteHtml()}
     <button type="button" class="ts-del" aria-label="Retirer cette ligne">×</button>
   </div>`;
   $app.innerHTML = `<div class="onboard"><div class="stack" style="max-width:720px;width:100%">
@@ -1472,8 +1508,8 @@ function renderTeamSetup(msg = "") {
     <form class="card stack wide" id="f-team">
       <p class="hint" style="margin:0">Étape 2 sur 2 · ${esc(r?.name)}</p>
       <h2>Ajoute ton équipe</h2>
-      <p class="hint" style="margin:0">Note le prénom, l'e-mail et le rôle de chaque personne. Quand elle créera son compte avec cet e-mail, elle rejoindra ${esc(r?.name)} automatiquement.</p>
-      <div class="ts-head"><span>Prénom</span><span>E-mail</span><span>Rôle</span><span></span></div>
+      <p class="hint" style="margin:0">Note le prénom, l'e-mail et le poste de chaque personne. Pour un poste qui n'est pas dans la liste, choisis « Autre poste » et écris-le. Quand elle créera son compte avec cet e-mail, elle rejoindra ${esc(r?.name)} automatiquement.</p>
+      <div class="ts-head"><span>Prénom</span><span>E-mail</span><span>Poste</span><span></span></div>
       <div id="ts-rows">${[0, 1, 2].map(row).join("")}</div>
       <button type="button" class="btn ghost small" id="ts-add" style="justify-self:start">+ Ajouter une personne</button>
       <div id="ts-msg">${msg}</div>
@@ -1482,6 +1518,7 @@ function renderTeamSetup(msg = "") {
   </div></div>`;
   let n = 3;
   const rows = document.getElementById("ts-rows");
+  wirePostes(rows);
   document.getElementById("ts-add").addEventListener("click", () => {
     rows.insertAdjacentHTML("beforeend", row(n++));
     rows.lastElementChild.querySelector(".ts-name").focus();
@@ -1505,8 +1542,10 @@ function renderTeamSetup(msg = "") {
       if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return problems.push(`Ligne ${k + 1} : l'e-mail n'est pas valide.`);
       if (email === mine) return problems.push(`Ligne ${k + 1} : c'est ton adresse, tu fais déjà partie du restaurant.`);
       if (seen.has(email)) return problems.push(`Ligne ${k + 1} : cet e-mail est déjà dans la liste.`);
+      const po = readPoste(rw);
+      if (!po) return problems.push(`Ligne ${k + 1} : écris le nom du poste.`);
       seen.add(email);
-      list.push({ restaurant_id: state.rid, display_name: name, email, role: rw.querySelector(".ts-role").value });
+      list.push({ restaurant_id: state.rid, display_name: name, email, role: po.role, job_title: po.job_title });
     });
     if (problems.length) { box.innerHTML = `<p class="error">${problems.map(esc).join("<br>")}</p>`; return; }
     if (!list.length) { box.innerHTML = '<p class="error">Remplis au moins une ligne, ou clique sur « Je le ferai plus tard ».</p>'; return; }
@@ -1526,7 +1565,7 @@ function renderTeamDone(list) {
     <div class="brand" style="justify-content:center"><div class="logo-mark">K</div>Kuizo</div>
     <div class="card stack">
       <h2>${list.length} invitation${list.length > 1 ? "s" : ""} prête${list.length > 1 ? "s" : ""}</h2>
-      <ul class="people">${list.map((p) => `<li><div class="avatar">${esc(initials(p.display_name))}</div><div class="who"><strong>${esc(p.display_name)}</strong><small>${esc(p.email)}</small></div><span class="role ${esc(p.role)}">${ROLES[p.role]}</span></li>`).join("")}</ul>
+      <ul class="people">${list.map((p) => `<li><div class="avatar">${esc(initials(p.display_name))}</div><div class="who"><strong>${esc(p.display_name)}</strong><small>${esc(p.email)}</small></div><span class="role ${esc(p.role)}">${esc(posteOf(p))}</span></li>`).join("")}</ul>
       <p class="hint" style="margin:0">Dernière étape : envoie ce message à ton équipe, par SMS ou WhatsApp.</p>
       <div class="msgbox" id="td-text">${esc(text)}</div>
       <button class="btn ghost" id="td-copy">Copier le message</button>
