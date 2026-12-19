@@ -65,7 +65,7 @@ const PAGES = [
   { id: "stock", label: "Stock", icon: "box", roles: ["patron", "cuisine"], text: "Ajoute tes produits à la main ou en scannant le code-barres, suis les dates de péremption et reçois une alerte avant qu'un produit manque." },
   { id: "commandes", label: "Commandes", icon: "truck", roles: ["patron", "cuisine"], text: "Kuizo prépare la commande de chaque fournisseur avec ce qu'il faut racheter, tu l'envoies par WhatsApp, SMS ou e-mail, et la livraison entre dans le stock." },
   { id: "fiches", label: "Fiches techniques", short: "Fiches", icon: "book", roles: ["patron", "cuisine"], text: "Note les ingrédients de chaque plat : Kuizo calcule le coût de la portion, ta marge, et te prévient quand un plat coûte trop cher." },
-  { id: "planning", label: "Planning", icon: "cal", roles: ["patron", "cuisine", "salle"], soon: "Étape 5", text: "Le planning de la semaine, les dispos de chacun, les échanges de services et le pointage, avec des alertes sur les heures." },
+  { id: "planning", label: "Planning", icon: "cal", roles: ["patron", "cuisine", "salle"], text: "Le planning de la semaine, les dispos de chacun, les congés, les échanges de services et le pointage." },
   { id: "equipe", label: "Équipe", icon: "team", roles: ["patron"] },
   { id: "reglages", label: "Réglages", icon: "gear", roles: ["patron", "cuisine", "salle"] }
 ];
@@ -297,6 +297,7 @@ async function renderPage(page) {
   if (page.id === "stock") return renderStock(el);
   if (page.id === "commandes") return renderOrders(el);
   if (page.id === "fiches") return renderFiches(el);
+  if (page.id === "planning") return renderPlanning(el);
   if (page.soon) return renderSoon(el, page);
   if (page.id === "accueil") return renderHome(el);
   if (page.id === "equipe") return renderTeam(el);
@@ -318,7 +319,7 @@ async function renderHome(el) {
       <div class="card stack"><h3>Qui travaille aujourd'hui</h3><div class="empty"><strong>Le planning arrive à l'étape 5</strong><span>Tu verras ici l'équipe du jour, avec qui a déjà pointé.</span></div></div>
       <div class="card stack"><h3>Plat du jour</h3><div class="empty"><strong>Bientôt proposé par l'IA</strong><span>Kuizo te suggérera des plats avec ce qu'il te reste en stock.</span></div></div>
       ${m.role === "patron" ? `<div class="card stack"><h3>Ton équipe</h3><div id="h-team" class="hint">Chargement…</div><a class="btn ghost" href="#equipe">Gérer l'équipe</a></div>` : ""}
-      <div class="card stack"><h3>Kuizo se construit</h3><ul class="steps">${steps.map((s, i) => `<li class="${i <= 3 ? "done" : i === 4 ? "now" : ""}"><span class="dot">${i <= 3 ? svg("check").replace("<svg", '<svg width="14" height="14" stroke="currentColor" fill="none" stroke-width="3"') : i + 1}</span><span>${s}</span></li>`).join("")}</ul></div>
+      <div class="card stack"><h3>Kuizo se construit</h3><ul class="steps">${steps.map((s, i) => `<li class="${i <= 4 ? "done" : i === 5 ? "now" : ""}"><span class="dot">${i <= 4 ? svg("check").replace("<svg", '<svg width="14" height="14" stroke="currentColor" fill="none" stroke-width="3"') : i + 1}</span><span>${s}</span></li>`).join("")}</ul></div>
     </div>`;
   if (m.role !== "salle") {
     loadOrders().catch(() => loadStock()).then(() => {
@@ -1750,6 +1751,314 @@ function makeForm(el, r) {
       try { await loadFiches(); } catch {}
       if (el.querySelector("#r-back")) openRecipe(el, r.id); else drawFiches(el);
     });
+  });
+}
+
+/* ---------- Planning ---------- */
+const pl = { week: null, tab: null, day: null, d: null };
+const DOW = ["lun.", "mar.", "mer.", "jeu.", "ven.", "sam.", "dim."];
+const DOW_LONG = ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"];
+const PARTS = { journee: "toute la journée", midi: "le midi", soir: "le soir" };
+const ymd = (d) => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+const parseYmd = (s) => { const [y, m, d] = s.split("-").map(Number); return new Date(y, m - 1, d); };
+const addDays = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
+const mondayOf = (d) => addDays(new Date(d.getFullYear(), d.getMonth(), d.getDate()), -((d.getDay() + 6) % 7));
+const hLabel = (t) => { const [h, m] = t.split(":").map(Number); return `${h}h${m ? String(m).padStart(2, "0") : ""}`; };
+const shiftHours = (s) => { const [a, b] = s.start_time.split(":").map(Number), [c, d] = s.end_time.split(":").map(Number); let m = c * 60 + d - (a * 60 + b); if (m <= 0) m += 1440; return m / 60; };
+const fmtH = (h) => { const H = Math.floor(h + 1e-9), M = Math.round((h - H) * 60); return M ? `${H}h${String(M).padStart(2, "0")}` : `${H}h`; };
+const dayLabel = (d) => { const t = d.toLocaleDateString("fr-FR", { weekday: "short", day: "numeric", month: "short" }); return t.charAt(0).toUpperCase() + t.slice(1); };
+const shiftText = (s) => `${s.label ? s.label + " · " : ""}${hLabel(s.start_time)}–${hLabel(s.end_time)}`;
+const isoDow = (d) => (d.getDay() + 6) % 7 + 1;
+const partOf = (s) => Number(s.start_time.slice(0, 2)) < 16 ? "midi" : "soir";
+
+async function loadPlanning() {
+  const mon = pl.week, sun = addDays(mon, 6), uid = state.session.user.id;
+  const res = await Promise.all([
+    sb.from("members").select("user_id, role, display_name, job_title").eq("restaurant_id", state.rid).order("created_at"),
+    sb.from("shifts").select("*").eq("restaurant_id", state.rid).gte("day", ymd(mon)).lte("day", ymd(sun)),
+    sb.from("shift_templates").select("*").eq("restaurant_id", state.rid).order("start_time"),
+    sb.from("availability").select("*").eq("restaurant_id", state.rid),
+    sb.from("leave_requests").select("*").eq("restaurant_id", state.rid).gte("end_date", ymd(addDays(mon, -60))).order("start_date"),
+    sb.from("swap_requests").select("*, shift:shifts(day, start_time, end_time, label)").eq("restaurant_id", state.rid).eq("status", "attente"),
+    sb.from("member_contracts").select("*").eq("restaurant_id", state.rid),
+    sb.from("time_entries").select("*").eq("restaurant_id", state.rid).gte("clock_in", addDays(mon, -1).toISOString()).order("clock_in", { ascending: false }).limit(500),
+    sb.from("time_entries").select("*").eq("restaurant_id", state.rid).eq("user_id", uid).is("clock_out", null).maybeSingle()
+  ]);
+  for (const r of res) if (r.error) throw r.error;
+  const [m, s, t, a, l, w, c, e, o] = res.map((r) => r.data);
+  pl.d = { members: m, shifts: s, templates: t, avail: a, leaves: l, swaps: w, contracts: c, entries: e, open: o };
+  state.team = m;
+}
+const plName = (uid) => pl.d.members.find((m) => m.user_id === uid)?.display_name || "Ancien membre";
+const contractOf = (uid) => Number(pl.d.contracts.find((c) => c.user_id === uid)?.weekly_hours) || null;
+const weekHours = (uid) => pl.d.shifts.filter((s) => s.user_id === uid).reduce((t, s) => t + shiftHours(s), 0);
+const onLeave = (uid, day) => pl.d.leaves.find((l) => l.user_id === uid && l.status === "acceptee" && l.start_date <= day && l.end_date >= day);
+const indispo = (uid, d) => pl.d.avail.filter((a) => a.user_id === uid && a.weekday === isoDow(d));
+
+async function renderPlanning(el) {
+  if (!pl.week) pl.week = mondayOf(new Date());
+  if (!pl.tab) pl.tab = myRole() === "patron" ? "semaine" : "moi";
+  el.innerHTML = `<div class="page-head"><div><h1>Planning</h1><p>Chargement…</p></div></div>`;
+  try { await loadPlanning(); } catch (e) { el.innerHTML += `<p class="error">${esc(frError(e))}</p>`; return; }
+  drawPlanning(el);
+}
+async function reloadPlanning(el) { try { await loadPlanning(); } catch (e) { return toast(frError(e)); } drawPlanning(el); }
+
+function drawPlanning(el) {
+  const isP = myRole() === "patron", uid = state.session.user.id, mon = pl.week, today = ymd(new Date());
+  const pend = pl.d.leaves.filter((l) => l.status === "attente").length + pl.d.swaps.length;
+  const tabs = isP ? [["semaine", "Semaine"], ["demandes", "Demandes"], ["pointages", "Pointages"]] : [["moi", "Mon planning"], ["equipe", "Équipe"], ["dispos", "Dispos et congés"]];
+  const o = pl.d.open, mine = pl.d.shifts.filter((s) => s.user_id === uid && s.day === today).sort((a, b) => a.start_time.localeCompare(b.start_time));
+  const since = o ? (Date.now() - new Date(o.clock_in)) / 3600000 : 0;
+  el.innerHTML = `<div class="page-head"><div><h1>Planning</h1><p>Semaine du ${esc(mon.toLocaleDateString("fr-FR", { day: "numeric", month: "long" }))} au ${esc(addDays(mon, 6).toLocaleDateString("fr-FR", { day: "numeric", month: "long" }))}</p></div>
+      <div class="btns pl-nav"><button class="btn ghost small" id="pl-prev" aria-label="Semaine d'avant">←</button><button class="btn ghost small" id="pl-now">Cette semaine</button><button class="btn ghost small" id="pl-next" aria-label="Semaine d'après">→</button></div></div>
+    <div class="card pl-clock">
+      <div><strong>${o ? `Arrivé à ${esc(new Date(o.clock_in).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" }))}` : "Pointage"}</strong>
+        <small>${o ? `Tu es là depuis ${esc(fmtH(since))}` : mine.length ? `Aujourd'hui : ${esc(mine.map(shiftText).join(", "))}` : "Pas de service prévu pour toi aujourd'hui"}</small></div>
+      <button class="btn ${o ? "danger" : "primary"}" id="pl-clock">${o ? "Je pars" : "J'arrive"}</button>
+    </div>
+    <div class="o-tabs" role="tablist">${tabs.map(([id, l]) => `<button role="tab" data-t="${id}" aria-selected="${pl.tab === id}">${l}${id === "demandes" && pend ? ` <span class="o-count">${pend}</span>` : ""}</button>`).join("")}</div>
+    <div id="pl-body"></div>`;
+  el.querySelector("#pl-prev").addEventListener("click", () => { pl.week = addDays(pl.week, -7); renderPlanning(el); });
+  el.querySelector("#pl-next").addEventListener("click", () => { pl.week = addDays(pl.week, 7); renderPlanning(el); });
+  el.querySelector("#pl-now").addEventListener("click", () => { pl.week = mondayOf(new Date()); pl.day = null; renderPlanning(el); });
+  el.querySelectorAll("[data-t]").forEach((b) => b.addEventListener("click", () => { pl.tab = b.dataset.t; drawPlanning(el); }));
+  el.querySelector("#pl-clock").addEventListener("click", async (e) => {
+    e.currentTarget.disabled = true;
+    const { data, error } = await sb.rpc(o ? "clock_out" : "clock_in", { p_restaurant: state.rid });
+    if (error) { toast(frError(error)); return reloadPlanning(el); }
+    toast(o ? `Départ noté à ${new Date(data).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}` : `Arrivée notée à ${new Date(data).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}`);
+    reloadPlanning(el);
+  });
+  const body = el.querySelector("#pl-body");
+  ({ semaine: (b) => drawWeek(el, b, true), equipe: (b) => drawWeek(el, b, false), demandes: drawRequests, pointages: drawEntries, moi: drawMine, dispos: drawDispos })[pl.tab](body, el);
+}
+
+/* La semaine : grille sur ordinateur, jour par jour sur téléphone */
+function drawWeek(el, body, edit) {
+  const mon = pl.week, days = [0, 1, 2, 3, 4, 5, 6].map((i) => addDays(mon, i)), today = ymd(new Date());
+  const people = pl.d.members.slice().sort((a, b) => (a.role === "patron") - (b.role === "patron") || a.display_name.localeCompare(b.display_name, "fr"));
+  const cell = (m, d) => {
+    const day = ymd(d), sh = pl.d.shifts.filter((s) => s.user_id === m.user_id && s.day === day).sort((a, b) => a.start_time.localeCompare(b.start_time));
+    const lv = onLeave(m.user_id, day), ind = indispo(m.user_id, d);
+    return `${lv ? `<span class="pl-leave">Congé</span>` : ""}${ind.map((a) => `<span class="pl-ind">Indispo ${esc(PARTS[a.part].replace("toute la journée", "journée").replace("le ", ""))}</span>`).join("")}
+      ${sh.map((s) => `<button class="pl-shift ${(lv || ind.some((a) => a.part === "journee" || a.part === partOf(s))) ? "warn" : ""}" data-s="${esc(s.id)}" ${edit ? "" : "disabled"}>${esc(shiftText(s))}</button>`).join("")}
+      ${edit ? `<button class="pl-add" data-u="${esc(m.user_id)}" data-d="${day}" aria-label="Ajouter un service à ${esc(m.display_name)} le ${esc(dayLabel(d))}">+</button>` : ""}`;
+  };
+  const who = (m) => { const h = weekHours(m.user_id), c = contractOf(m.user_id); return `<strong>${esc(m.display_name)}</strong><small>${esc(posteOf(m))}</small><span class="tag ${c && h > c + 1e-9 ? "bad" : h ? "info" : ""}">${esc(fmtH(h))}${c ? " / " + esc(fmtH(c)) : ""}</span>`; };
+  const narrow = window.innerWidth < 900;
+  if (!pl.day || pl.day < ymd(mon) || pl.day > ymd(addDays(mon, 6))) pl.day = days.some((d) => ymd(d) === today) ? today : ymd(mon);
+  const tools = edit ? `<div class="pl-tools"><button class="btn ghost small" id="pl-copy">Copier la semaine d'avant</button><button class="btn ghost small" id="pl-tpl">Services types</button><span class="hint">Clique sur + pour ajouter un service, sur un service pour le changer, sur un nom pour ses heures au contrat.</span></div>` : "";
+  body.innerHTML = tools + (!people.length ? `<div class="card empty">Personne dans l'équipe.</div>` : narrow
+    ? `<div class="chips pl-days">${days.map((d) => `<button class="chip ${ymd(d) === pl.day ? "on" : ""}" data-day="${ymd(d)}">${esc(dayLabel(d))}</button>`).join("")}</div>
+       <ul class="pl-daylist">${people.map((m) => `<li><button class="pl-who" data-who="${esc(m.user_id)}" ${edit ? "" : "disabled"}>${who(m)}</button><div class="pl-cell">${cell(m, parseYmd(pl.day))}</div></li>`).join("")}</ul>`
+    : `<div class="pl-scroll"><table class="pl-grid"><thead><tr><th></th>${days.map((d) => `<th class="${ymd(d) === today ? "today" : ""}">${esc(dayLabel(d))}</th>`).join("")}</tr></thead>
+       <tbody>${people.map((m) => `<tr><th><button class="pl-who" data-who="${esc(m.user_id)}" ${edit ? "" : "disabled"}>${who(m)}</button></th>${days.map((d) => `<td class="${ymd(d) === today ? "today" : ""}">${cell(m, d)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`);
+  body.querySelectorAll("[data-day]").forEach((b) => b.addEventListener("click", () => { pl.day = b.dataset.day; drawWeek(el, body, edit); }));
+  if (!edit) return;
+  body.querySelectorAll(".pl-add").forEach((b) => b.addEventListener("click", () => shiftForm(el, b.dataset.u, b.dataset.d)));
+  body.querySelectorAll(".pl-shift").forEach((b) => b.addEventListener("click", () => { const s = pl.d.shifts.find((x) => x.id === b.dataset.s); shiftForm(el, s.user_id, s.day, s); }));
+  body.querySelectorAll(".pl-who").forEach((b) => b.addEventListener("click", () => contractForm(el, b.dataset.who)));
+  body.querySelector("#pl-tpl").addEventListener("click", () => templatesForm(el));
+  body.querySelector("#pl-copy").addEventListener("click", async (e) => {
+    const b = e.currentTarget, from = addDays(pl.week, -7);
+    const { data, error } = await sb.from("shifts").select("user_id, day, start_time, end_time, label").eq("restaurant_id", state.rid).gte("day", ymd(from)).lte("day", ymd(addDays(from, 6)));
+    if (error) return toast(frError(error));
+    if (!data.length) return toast("La semaine d'avant est vide");
+    const ids = new Set(pl.d.members.map((m) => m.user_id));
+    const rows = data.filter((s) => ids.has(s.user_id)).map((s) => ({ ...s, restaurant_id: state.rid, day: ymd(addDays(parseYmd(s.day), 7)) }))
+      .filter((s) => !pl.d.shifts.some((x) => x.user_id === s.user_id && x.day === s.day && x.start_time === s.start_time && x.end_time === s.end_time));
+    if (!rows.length) return toast("Tout est déjà copié");
+    if (pl.d.shifts.length && b.dataset.ok !== "1") { b.dataset.ok = "1"; b.textContent = `Ajouter ${rows.length} service${rows.length > 1 ? "s" : ""} ?`; return; }
+    const r = await sb.from("shifts").insert(rows);
+    if (r.error) return toast(frError(r.error));
+    toast(`${rows.length} service${rows.length > 1 ? "s" : ""} copié${rows.length > 1 ? "s" : ""}`); reloadPlanning(el);
+  });
+}
+
+function shiftForm(el, uid, day, s = null) {
+  const m = pl.d.members.find((x) => x.user_id === uid), d = parseYmd(day), lv = onLeave(uid, day), ind = indispo(uid, d);
+  sheet(`<h2>${s ? "Changer le service" : "Ajouter un service"}</h2><p class="hint" style="margin:0">${esc(m?.display_name || "")} · ${esc(d.toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" }))}</p>
+    ${lv ? `<p class="o-under-msg">${esc(m.display_name)} est en congé ce jour-là.</p>` : ""}${ind.length ? `<p class="o-under-msg">${esc(m.display_name)} n'est pas dispo ${esc(ind.map((a) => PARTS[a.part]).join(" ni "))} le ${DOW_LONG[isoDow(d) - 1]}.</p>` : ""}
+    ${!s && pl.d.templates.length ? `<div class="pl-tpls">${pl.d.templates.map((t) => `<button class="btn ghost" data-tp="${esc(t.id)}"><b>${esc(t.name)}</b> ${esc(hLabel(t.start_time))}–${esc(hLabel(t.end_time))}</button>`).join("")}</div><p class="hint" style="margin:0">ou choisis les heures :</p>` : ""}
+    <form class="stack" id="sf2">
+      <div class="row2"><label class="field">Début<input id="sf2-a" type="time" required value="${s ? s.start_time.slice(0, 5) : ""}"></label><label class="field">Fin<input id="sf2-b" type="time" required value="${s ? s.end_time.slice(0, 5) : ""}"></label></div>
+      <label class="field">Nom du service (facultatif)<input id="sf2-l" maxlength="30" value="${esc(s?.label || "")}" placeholder="Midi, soir, coupure…"></label>
+      <div class="btns"><button class="btn primary">${s ? "Enregistrer" : "Ajouter"}</button>${s ? `<button type="button" class="btn danger" id="sf2-del">Supprimer</button>` : ""}</div>
+    </form>`, (box, close) => {
+    const save = async (row) => {
+      const r = s ? await sb.from("shifts").update(row).eq("id", s.id) : await sb.from("shifts").insert({ ...row, restaurant_id: state.rid, user_id: uid, day });
+      if (r.error) return toast(frError(r.error));
+      close(); toast(s ? "Service changé" : "Service ajouté"); reloadPlanning(el);
+    };
+    box.querySelectorAll("[data-tp]").forEach((b) => b.addEventListener("click", () => { const t = pl.d.templates.find((x) => x.id === b.dataset.tp); save({ start_time: t.start_time, end_time: t.end_time, label: t.name }); }));
+    box.querySelector("#sf2").addEventListener("submit", (e) => {
+      e.preventDefault();
+      const a = box.querySelector("#sf2-a").value, b = box.querySelector("#sf2-b").value;
+      if (!a || !b || a === b) return toast("Indique une heure de début et de fin différentes");
+      save({ start_time: a, end_time: b, label: box.querySelector("#sf2-l").value.trim() || null });
+    });
+    box.querySelector("#sf2-del")?.addEventListener("click", async () => {
+      const { error } = await sb.from("shifts").delete().eq("id", s.id);
+      if (error) return toast(frError(error));
+      close(); toast("Service supprimé"); reloadPlanning(el);
+    });
+  });
+}
+
+function templatesForm(el) {
+  sheet(`<h2>Services types</h2><p class="hint" style="margin:0">Crée-les une fois, puis pose-les en un clic sur le planning.</p>
+    <ul class="pd-lots">${pl.d.templates.map((t) => `<li><span><b>${esc(t.name)}</b> ${esc(hLabel(t.start_time))}–${esc(hLabel(t.end_time))}</span><button class="o-del" data-del="${esc(t.id)}" aria-label="Supprimer ${esc(t.name)}">×</button></li>`).join("") || `<li class="hint">Aucun pour l'instant.</li>`}</ul>
+    <form class="stack" id="tp"><div class="row2"><label class="field">Nom<input id="tp-n" maxlength="30" required placeholder="Midi"></label><span></span></div>
+      <div class="row2"><label class="field">Début<input id="tp-a" type="time" required value="11:00"></label><label class="field">Fin<input id="tp-b" type="time" required value="15:00"></label></div>
+      <button class="btn primary">Ajouter</button></form>`, (box, close) => {
+    box.querySelectorAll("[data-del]").forEach((b) => b.addEventListener("click", async () => {
+      const { error } = await sb.from("shift_templates").delete().eq("id", b.dataset.del);
+      if (error) return toast(frError(error));
+      close(); await loadPlanning(); templatesForm(el);
+    }));
+    box.querySelector("#tp").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const a = box.querySelector("#tp-a").value, b = box.querySelector("#tp-b").value;
+      if (a === b) return toast("Début et fin doivent être différents");
+      const { error } = await sb.from("shift_templates").insert({ restaurant_id: state.rid, name: box.querySelector("#tp-n").value.trim(), start_time: a, end_time: b });
+      if (error) return toast(frError(error));
+      close(); await loadPlanning(); drawPlanning(el); templatesForm(el);
+    });
+  });
+}
+
+function contractForm(el, uid) {
+  const c = contractOf(uid);
+  sheet(`<h2>Contrat de ${esc(plName(uid))}</h2><p class="hint" style="margin:0">Kuizo te prévient quand la semaine prévue dépasse ce nombre d'heures.</p>
+    <form class="stack" id="ct"><label class="field">Heures par semaine<input id="ct-h" inputmode="decimal" value="${c ? esc(String(c).replace(".", ",")) : ""}" placeholder="35"></label>
+    <div class="btns"><button class="btn primary">Enregistrer</button>${c ? `<button type="button" class="btn ghost" id="ct-del">Pas d'heures fixes</button>` : ""}</div></form>`, (box, close) => {
+    box.querySelector("#ct").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const h = num(box.querySelector("#ct-h").value);
+      if (!(h > 0 && h <= 80)) return toast("Indique un nombre d'heures entre 1 et 80");
+      const { error } = await sb.from("member_contracts").upsert({ restaurant_id: state.rid, user_id: uid, weekly_hours: h }, { onConflict: "restaurant_id,user_id" });
+      if (error) return toast(frError(error));
+      close(); toast("Contrat enregistré"); reloadPlanning(el);
+    });
+    box.querySelector("#ct-del")?.addEventListener("click", async () => {
+      const { error } = await sb.from("member_contracts").delete().eq("restaurant_id", state.rid).eq("user_id", uid);
+      if (error) return toast(frError(error));
+      close(); reloadPlanning(el);
+    });
+  });
+}
+
+/* Patron : congés et échanges à valider */
+function drawRequests(body, el) {
+  const fmtD = (s) => parseYmd(s).toLocaleDateString("fr-FR", { day: "numeric", month: "short" });
+  const range = (l) => l.start_date === l.end_date ? `le ${fmtD(l.start_date)}` : `du ${fmtD(l.start_date)} au ${fmtD(l.end_date)}`;
+  const waitL = pl.d.leaves.filter((l) => l.status === "attente"), okL = pl.d.leaves.filter((l) => l.status === "acceptee" && l.end_date >= ymd(new Date()));
+  const byUser = {};
+  for (const a of pl.d.avail) (byUser[a.user_id] ||= []).push(a);
+  body.innerHTML = `<div class="grid2">
+    <div class="card stack"><h3>À valider</h3>
+      ${!waitL.length && !pl.d.swaps.length ? `<p class="hint" style="margin:0">Rien à valider.</p>` : ""}
+      <ul class="pl-req">${waitL.map((l) => `<li><span><b>${esc(plName(l.user_id))}</b> demande un congé ${esc(range(l))}${l.reason ? `<br><small class="hint">${esc(l.reason)}</small>` : ""}</span><span class="btns"><button class="btn ghost small" data-lv="${esc(l.id)}" data-ok="0">Refuser</button><button class="btn primary small" data-lv="${esc(l.id)}" data-ok="1">Accepter</button></span></li>`).join("")}
+      ${pl.d.swaps.map((w) => `<li><span><b>${esc(plName(w.from_user))}</b> veut donner son service ${w.shift ? `du ${esc(dayLabel(parseYmd(w.shift.day)))} (${esc(shiftText(w.shift))})` : ""} à <b>${esc(plName(w.to_user))}</b></span><span class="btns"><button class="btn ghost small" data-sw="${esc(w.id)}" data-ok="0">Refuser</button><button class="btn primary small" data-sw="${esc(w.id)}" data-ok="1">Accepter</button></span></li>`).join("")}</ul>
+    </div>
+    <div class="card stack"><h3>Congés à venir</h3>
+      ${okL.length ? `<ul class="pd-lots">${okL.map((l) => `<li><span>${esc(plName(l.user_id))}</span><span>${esc(range(l))}</span></li>`).join("")}</ul>` : `<p class="hint" style="margin:0">Aucun congé prévu.</p>`}
+      <h3>Indispos de l'équipe</h3>
+      ${Object.keys(byUser).length ? `<ul class="pd-lots">${Object.entries(byUser).map(([u, as]) => `<li><span>${esc(plName(u))}</span><span>${esc(as.sort((a, b) => a.weekday - b.weekday).map((a) => `${DOW_LONG[a.weekday - 1]} ${PARTS[a.part]}`).join(", "))}</span></li>`).join("")}</ul>` : `<p class="hint" style="margin:0">Personne n'a donné d'indispo.</p>`}
+    </div></div>`;
+  body.querySelectorAll("[data-lv]").forEach((b) => b.addEventListener("click", async () => {
+    const { error } = await sb.rpc("leave_decide", { p_id: b.dataset.lv, p_accept: b.dataset.ok === "1" });
+    if (error) return toast(frError(error));
+    toast(b.dataset.ok === "1" ? "Congé accepté" : "Congé refusé"); reloadPlanning(el);
+  }));
+  body.querySelectorAll("[data-sw]").forEach((b) => b.addEventListener("click", async () => {
+    const { error } = await sb.rpc("swap_decide", { p_id: b.dataset.sw, p_accept: b.dataset.ok === "1" });
+    if (error) return toast(frError(error));
+    toast(b.dataset.ok === "1" ? "Échange validé, le planning est à jour" : "Échange refusé"); reloadPlanning(el);
+  }));
+}
+
+/* Patron : pointages de la semaine, comparés au planning */
+function drawEntries(body) {
+  const mon = ymd(pl.week), sun = ymd(addDays(pl.week, 6));
+  const es = pl.d.entries.filter((e) => { const d = ymd(new Date(e.clock_in)); return d >= mon && d <= sun; });
+  const dur = (e) => ((e.clock_out ? new Date(e.clock_out) : new Date()) - new Date(e.clock_in)) / 3600000;
+  const t = (iso) => new Date(iso).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
+  const people = pl.d.members.filter((m) => weekHours(m.user_id) || es.some((e) => e.user_id === m.user_id));
+  body.innerHTML = `<div class="grid2">
+    <div class="card stack"><h3>Heures de la semaine</h3>
+      ${people.length ? `<table class="pl-table"><thead><tr><th>Qui</th><th>Prévu</th><th>Pointé</th></tr></thead><tbody>${people.map((m) => { const p = weekHours(m.user_id), r = es.filter((e) => e.user_id === m.user_id).reduce((a, e) => a + dur(e), 0); return `<tr><td>${esc(m.display_name)}</td><td>${esc(fmtH(p))}</td><td><b class="${r > p + 0.5 ? "neg" : ""}">${esc(fmtH(r))}</b></td></tr>`; }).join("")}</tbody></table>` : `<p class="hint" style="margin:0">Rien cette semaine.</p>`}
+    </div>
+    <div class="card stack"><h3>Détail</h3>
+      ${es.length ? `<ul class="pd-hist">${es.map((e) => `<li><span>${esc(dayLabel(new Date(e.clock_in)))}</span><span>${esc(plName(e.user_id))} · ${esc(t(e.clock_in))}–${e.clock_out ? esc(t(e.clock_out)) : "<b>en cours</b>"}</span><b>${esc(fmtH(dur(e)))}</b></li>`).join("")}</ul>` : `<p class="hint" style="margin:0">Personne n'a pointé cette semaine.</p>`}
+    </div></div>`;
+}
+
+/* Employé : son planning, avec « Donner ce service » */
+function drawMine(body, el) {
+  const uid = state.session.user.id, today = ymd(new Date());
+  const days = [0, 1, 2, 3, 4, 5, 6].map((i) => addDays(pl.week, i));
+  const h = weekHours(uid), c = contractOf(uid);
+  body.innerHTML = `<p class="hint o-intro">${esc(fmtH(h))} prévues cette semaine${c ? ` sur ${esc(fmtH(c))} au contrat` : ""}.</p>
+    <ul class="pl-mine">${days.map((d) => {
+      const day = ymd(d), sh = pl.d.shifts.filter((s) => s.user_id === uid && s.day === day).sort((a, b) => a.start_time.localeCompare(b.start_time)), lv = onLeave(uid, day);
+      return `<li class="${day === today ? "today" : ""}"><span class="pl-date">${esc(dayLabel(d))}</span><span class="pl-what">${lv ? `<span class="pl-leave">Congé</span>` : ""}${sh.map((s) => { const w = pl.d.swaps.find((x) => x.shift_id === s.id); return `<span class="pl-myshift"><b>${esc(shiftText(s))}</b>${w ? ` <span class="tag warn">à ${esc(plName(w.to_user))}, en attente du patron</span>` : day >= today ? ` <button class="linkbtn" data-give="${esc(s.id)}">Donner</button>` : ""}</span>`; }).join("") || (lv ? "" : `<span class="hint">Repos</span>`)}</span></li>`;
+    }).join("")}</ul>`;
+  body.querySelectorAll("[data-give]").forEach((b) => b.addEventListener("click", () => {
+    const s = pl.d.shifts.find((x) => x.id === b.dataset.give), others = pl.d.members.filter((m) => m.user_id !== uid);
+    if (!others.length) return toast("Personne d'autre dans l'équipe");
+    sheet(`<h2>Donner ce service</h2><p class="hint" style="margin:0">${esc(dayLabel(parseYmd(s.day)))} · ${esc(shiftText(s))}. Le patron devra valider.</p>
+      <form class="stack" id="gv"><label class="field">À qui ?<select id="gv-u">${others.map((m) => `<option value="${esc(m.user_id)}">${esc(m.display_name)} (${esc(posteOf(m))})</option>`).join("")}</select></label><button class="btn primary">Envoyer la demande</button></form>`, (box, close) => {
+      box.querySelector("#gv").addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const { error } = await sb.from("swap_requests").insert({ restaurant_id: state.rid, shift_id: s.id, from_user: uid, to_user: box.querySelector("#gv-u").value });
+        if (error) return toast(frError(error));
+        close(); toast("Demande envoyée au patron"); reloadPlanning(el);
+      });
+    });
+  }));
+}
+
+/* Employé : indispos et congés */
+function drawDispos(body, el) {
+  const uid = state.session.user.id, mineA = pl.d.avail.filter((a) => a.user_id === uid).sort((a, b) => a.weekday - b.weekday);
+  const mineL = pl.d.leaves.filter((l) => l.user_id === uid).sort((a, b) => b.start_date.localeCompare(a.start_date));
+  const fmtD = (s) => parseYmd(s).toLocaleDateString("fr-FR", { day: "numeric", month: "short" });
+  const ST = { attente: ["En attente", "warn"], acceptee: ["Accepté", "ok"], refusee: ["Refusé", "bad"] };
+  body.innerHTML = `<div class="grid2">
+    <div class="card stack"><h3>Mes indispos chaque semaine</h3><p class="hint" style="margin:0">Le patron les voit quand il fait le planning.</p>
+      <ul class="pd-lots">${mineA.map((a) => `<li><span>Pas dispo le ${esc(DOW_LONG[a.weekday - 1])} ${esc(a.part === "journee" ? "(toute la journée)" : PARTS[a.part].replace("le ", "") )}</span><button class="o-del" data-av="${esc(a.id)}" aria-label="Retirer">×</button></li>`).join("") || `<li class="hint">Tu es dispo tout le temps.</li>`}</ul>
+      <form class="o-addp" id="av"><select id="av-d" aria-label="Jour">${DOW_LONG.map((d, i) => `<option value="${i + 1}">${d}</option>`).join("")}</select><select id="av-p" aria-label="Moment">${Object.entries(PARTS).map(([k, v]) => `<option value="${k}">${v}</option>`).join("")}</select><button class="btn ghost small">Ajouter</button></form>
+    </div>
+    <div class="card stack"><h3>Demander un congé</h3>
+      <form class="stack" id="lv"><div class="row2"><label class="field">Du<input id="lv-a" type="date" required min="${ymd(new Date())}"></label><label class="field">Au<input id="lv-b" type="date" required min="${ymd(new Date())}"></label></div>
+        <label class="field">Motif (facultatif)<input id="lv-r" maxlength="200" placeholder="Vacances, rendez-vous…"></label><button class="btn primary">Envoyer la demande</button></form>
+      ${mineL.length ? `<ul class="pd-lots">${mineL.map((l) => `<li><span>${l.start_date === l.end_date ? esc(fmtD(l.start_date)) : `${esc(fmtD(l.start_date))} → ${esc(fmtD(l.end_date))}`}</span><span><span class="tag ${ST[l.status][1]}">${ST[l.status][0]}</span>${l.status === "attente" ? ` <button class="o-del" data-lc="${esc(l.id)}" aria-label="Annuler la demande">×</button>` : ""}</span></li>`).join("")}</ul>` : ""}
+    </div></div>`;
+  body.querySelectorAll("[data-av]").forEach((b) => b.addEventListener("click", async () => {
+    const { error } = await sb.from("availability").delete().eq("id", b.dataset.av);
+    if (error) return toast(frError(error));
+    reloadPlanning(el);
+  }));
+  body.querySelector("#av").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const { error } = await sb.from("availability").insert({ restaurant_id: state.rid, user_id: uid, weekday: Number(body.querySelector("#av-d").value), part: body.querySelector("#av-p").value });
+    if (error) return toast(/duplicate|unique/i.test(error.message) ? "Déjà noté" : frError(error));
+    toast("Indispo notée"); reloadPlanning(el);
+  });
+  body.querySelectorAll("[data-lc]").forEach((b) => b.addEventListener("click", async () => {
+    const { error } = await sb.from("leave_requests").delete().eq("id", b.dataset.lc);
+    if (error) return toast(frError(error));
+    toast("Demande annulée"); reloadPlanning(el);
+  }));
+  body.querySelector("#lv").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const a = body.querySelector("#lv-a").value, b2 = body.querySelector("#lv-b").value;
+    if (!a || !b2 || b2 < a) return toast("La date de fin doit être après le début");
+    const { error } = await sb.from("leave_requests").insert({ restaurant_id: state.rid, user_id: uid, start_date: a, end_date: b2, reason: body.querySelector("#lv-r").value.trim() || null });
+    if (error) return toast(frError(error));
+    toast("Demande envoyée au patron"); reloadPlanning(el);
   });
 }
 
