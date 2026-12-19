@@ -180,7 +180,7 @@ async function loadMemberships() {
   const joined = await sb.rpc("accept_invitations");
   if (joined.data > 0) toast(joined.data > 1 ? "Tu as rejoint tes restaurants" : "Tu as rejoint ton restaurant");
   const { data, error } = await sb.from("members")
-    .select("restaurant_id, role, display_name, job_title, restaurants(id, name, city, owner_id, plan, is_demo, food_cost_target)")
+    .select("restaurant_id, role, display_name, job_title, restaurants(id, name, city, owner_id, plan, is_demo, food_cost_target, trial_ends_at, billing_period, sub_status, paid_until, stripe_subscription_id)")
     .eq("user_id", state.session.user.id)
     .order("created_at");
   if (error) throw error;
@@ -262,6 +262,7 @@ function renderShell() {
     <div>
       <header class="topbar"><div class="logo-mark">K</div><strong>${esc(resto()?.name)}</strong>${picker.replace('id="pick"', 'id="pick-m"')}${gear}</header>
       ${resto()?.is_demo && state.admin ? `<div class="demo-bar"><span><b>Resto démo</b> · Voir comme</span><span class="demo-roles">${["patron", "cuisine", "salle"].map((r) => `<button data-role="${r}" aria-pressed="${m.role === r}">${ROLES[r]}</button>`).join("")}</span><button class="demo-reset" id="demo-reset">Remettre à zéro</button></div>` : ""}
+      ${resto()?.plan === "essai" && !resto()?.is_demo && myRole() === "patron" && accessOf() === "pro" ? `<div class="trial-bar"><span>Essai gratuit : encore <b>${trialDays()} jour${trialDays() > 1 ? "s" : ""}</b></span><a href="#reglages">Choisir une formule</a></div>` : ""}
       <main class="main" id="page"></main>
     </div>
     <nav class="bottom">${mobileNav.map((p) => `<a href="#${p.id}" ${p.id === page.id ? 'aria-current="page"' : ""}>${svg(p.icon)}${p.short || p.label}</a>`).join("")}${moreNav.length ? `<button type="button" id="nav-more" ${moreNav.some((p) => p.id === page.id) ? 'aria-current="page"' : ""}>${svg("dots")}${moreNav.some((p) => p.id === page.id) ? esc(page.short || page.label) : "Plus"}</button>` : ""}</nav>
@@ -296,6 +297,7 @@ function renderShell() {
 
 async function renderPage(page) {
   const el = document.getElementById("page");
+  if (accessOf() === "fini" && page.id !== "reglages") return renderPaywall(el);
   if (page.id === "stock") return renderStock(el);
   if (page.id === "commandes") return renderOrders(el);
   if (page.id === "fiches") return renderFiches(el);
@@ -543,6 +545,153 @@ function homeStats(d) {
   </div>`;
 }
 
+/* ---------- Formules et paiement ---------- */
+const PLANS = {
+  essentiel: { name: "Essentiel", mois: 19, an: 190, text: "Stock, commandes, fiches techniques, planning et accueil, pour toute l'équipe." },
+  pro: { name: "Pro", mois: 39, an: 390, text: "Tout Essentiel, plus l'IA : factures lues en photo et idées de plat du jour." }
+};
+const fmtPrix = (n) => n.toLocaleString("fr-FR") + " €";
+function accessOf(r = resto()) {
+  if (!r) return "fini";
+  if (r.plan === "gratuit" || r.is_demo) return "pro";
+  const now = Date.now();
+  if (r.plan === "essai") return r.trial_ends_at && new Date(r.trial_ends_at) > now ? "pro" : "fini";
+  if ((r.sub_status === "active" || r.sub_status === "past_due") && (!r.paid_until || new Date(r.paid_until) > now - 3 * 864e5)) return r.plan;
+  if (r.paid_until && new Date(r.paid_until) > now) return r.plan;
+  return "fini";
+}
+const trialDays = (r = resto()) => Math.max(0, Math.ceil((new Date(r.trial_ends_at) - Date.now()) / 864e5));
+let planPeriod = "mois";
+
+function planCards(current = null) {
+  return `<div class="pl-period" role="group" aria-label="Paiement"><button type="button" data-per="mois" aria-pressed="${planPeriod === "mois"}">Au mois</button><button type="button" data-per="an" aria-pressed="${planPeriod === "an"}">À l'année <span class="tag ok">2 mois offerts</span></button></div>
+    <div class="plan-cards">${Object.entries(PLANS).map(([id, p]) => `<div class="plan-card ${id === "pro" ? "best" : ""}">
+      <h4>${p.name}${id === "pro" ? ` <span class="tag info">avec l'IA</span>` : ""}</h4>
+      <p class="plan-price"><strong>${fmtPrix(planPeriod === "an" ? p.an : p.mois)}</strong><span>${planPeriod === "an" ? "par an" : "par mois"}</span></p>
+      <p class="hint" style="margin:0">${p.text}</p>
+      ${current === id ? `<span class="tag ok">Ta formule</span>` : `<button class="btn ${id === "pro" ? "primary" : "ghost"}" data-plan="${id}">Choisir ${p.name}</button>`}
+    </div>`).join("")}</div>
+    <p class="hint" style="margin:0">Par restaurant, pour toute l'équipe. Sans engagement : tu arrêtes quand tu veux. TVA non applicable, art. 293 B du CGI.</p>`;
+}
+function wirePlanCards(box, redraw) {
+  box.querySelectorAll("[data-per]").forEach((b) => b.addEventListener("click", () => { planPeriod = b.dataset.per; redraw(); }));
+  box.querySelectorAll("[data-plan]").forEach((b) => b.addEventListener("click", () => openBilling(b, { action: "checkout", plan: b.dataset.plan, period: planPeriod })));
+}
+async function openBilling(btn, payload) {
+  const txt = btn.textContent;
+  btn.disabled = true; btn.textContent = "Ouverture…";
+  try {
+    const { data, error } = await sb.functions.invoke("kuizo-paiement", { body: { restaurant_id: state.rid, ...payload } });
+    let msg = data?.error;
+    if (error) { msg = "Le paiement en ligne arrive très bientôt."; try { const b = await error.context.json(); if (b?.error) msg = b.error; } catch { /* vide */ } }
+    if (msg || !data?.url) throw new Error(msg || "Le paiement n'a pas pu s'ouvrir.");
+    location.href = data.url;
+  } catch (e) {
+    toast(e.message); btn.disabled = false; btn.textContent = txt;
+  }
+}
+
+/* Quand l'essai est fini et qu'il n'y a pas d'abonnement */
+function renderPaywall(el) {
+  const isP = myRole() === "patron";
+  const draw = () => {
+    el.innerHTML = `<div class="page-head"><div><h1>L'essai gratuit est terminé</h1><p>${esc(resto()?.name)} · tes données sont gardées</p></div></div>
+      ${isP ? `<div class="card stack">${planCards()}</div>
+        <p class="hint">Tu as un code ? Entre-le dans les <a href="#reglages">réglages</a>.</p>`
+        : `<div class="card empty" style="padding:28px"><strong>Kuizo est en pause</strong><span>Le patron doit choisir une formule pour que toute l'équipe retrouve Kuizo.</span></div>`}`;
+    if (isP) wirePlanCards(el, draw);
+  };
+  draw();
+}
+
+/* Carte « Ta formule » des réglages */
+function formulaCard() {
+  const r = resto(), acc = accessOf(r);
+  let head;
+  if (r.plan === "gratuit") head = `<p style="margin:0"><span class="tag ok">Gratuit à vie</span></p><p class="hint" style="margin:0">${esc(r.name)} ne paiera jamais Kuizo.</p>`;
+  else if (r.is_demo) head = `<p style="margin:0"><span class="tag info">Resto démo</span></p>`;
+  else if (r.plan === "essai" && acc === "pro") head = `<p style="margin:0"><span class="tag info">Essai gratuit</span> encore <b>${trialDays(r)} jour${trialDays(r) > 1 ? "s" : ""}</b>, jusqu'au ${esc(new Date(r.trial_ends_at).toLocaleDateString("fr-FR", { day: "numeric", month: "long" }))}.</p><p class="hint" style="margin:0">Tout est compris pendant l'essai, même l'IA. Choisis ta formule quand tu veux.</p>`;
+  else if (acc === "fini") head = `<p style="margin:0"><span class="tag bad">${r.plan === "essai" ? "Essai terminé" : "Abonnement arrêté"}</span></p>`;
+  else head = `<p style="margin:0"><span class="tag ok">Formule ${esc(PLANS[r.plan]?.name || r.plan)}</span> ${r.billing_period === "an" ? `${fmtPrix(PLANS[r.plan].an)} par an` : `${fmtPrix(PLANS[r.plan].mois)} par mois`}</p>
+    ${r.sub_status === "past_due" ? `<p class="error" style="margin:0">Le dernier paiement n'est pas passé. Mets à jour ta carte.</p>` : r.paid_until ? `<p class="hint" style="margin:0">Payé jusqu'au ${esc(new Date(r.paid_until).toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric" }))}.</p>` : ""}
+    <button type="button" class="btn ghost" id="s-portal">Gérer mon abonnement</button>`;
+  const choose = r.plan !== "gratuit" && !r.is_demo && !r.stripe_subscription_id ? `<div id="s-plans">${planCards(null)}</div>` : r.plan === "essentiel" && acc !== "fini" ? `<p class="hint" style="margin:0">Tu veux l'IA ? Passe en Pro depuis « Gérer mon abonnement ».</p>` : "";
+  return `<div class="card stack" id="f-formule"><h3>Ta formule</h3>${head}${choose}
+    ${r.plan !== "gratuit" ? `<form class="stack" id="f-code"><label class="field">Tu as un code ?<input id="s-code" maxlength="40" autocomplete="off" autocapitalize="characters" placeholder="KUIZO-XXXX-XXXX-XXXX"></label><button class="btn ghost">Valider le code</button></form>` : ""}</div>`;
+}
+function wireFormulaCard(el) {
+  const box = el.querySelector("#f-formule"); if (!box) return;
+  const plans = box.querySelector("#s-plans");
+  if (plans) { const redraw = () => { plans.innerHTML = planCards(null); wirePlanCards(plans, redraw); }; wirePlanCards(plans, redraw); }
+  box.querySelector("#s-portal")?.addEventListener("click", (e) => openBilling(e.currentTarget, { action: "portal" }));
+}
+
+/* ---------- Pages légales (publiques) ---------- */
+// À compléter dès que la micro-entreprise est créée
+const LEGAL = { editeur: "", siret: "", adresse: "", email: "", statut: "Entrepreneur individuel (micro-entreprise)" };
+const LEGAL_PAGES = { "mentions-legales": "Mentions légales", cgv: "Conditions générales de vente et d'utilisation", confidentialite: "Confidentialité et données personnelles" };
+const lg = (v) => v ? esc(v) : `<mark>à compléter</mark>`;
+function renderLegal(id) {
+  const body = {
+    "mentions-legales": `
+      <h2>Éditeur du site</h2>
+      <p>Kuizo est édité par ${lg(LEGAL.editeur)}, ${esc(LEGAL.statut)}.<br>SIRET : ${lg(LEGAL.siret)}<br>Adresse : ${lg(LEGAL.adresse)}<br>Contact : ${lg(LEGAL.email)}<br>Directeur de la publication : ${lg(LEGAL.editeur)}</p>
+      <p>TVA non applicable, article 293 B du Code général des impôts.</p>
+      <h2>Hébergement</h2>
+      <p>Le site est hébergé par GitHub Inc., 88 Colin P. Kelly Jr. Street, San Francisco, CA 94107, États-Unis (pages.github.com).</p>
+      <p>Les données de l'appli (comptes, restaurants, stock, planning…) sont hébergées par Supabase Inc. (supabase.com).</p>
+      <h2>Propriété</h2>
+      <p>Le nom Kuizo, le logo, les textes et le code du site appartiennent à l'éditeur. Toute copie sans accord est interdite.</p>`,
+    cgv: `
+      <p class="hint">Dernière mise à jour : décembre 2026</p>
+      <h2>1. Ce qu'est Kuizo</h2>
+      <p>Kuizo est un logiciel en ligne pour les restaurants : stock, commandes, fiches techniques, planning de l'équipe et, dans la formule Pro, des fonctions d'intelligence artificielle (lecture de factures, idées de plats). Il s'adresse aux professionnels de la restauration.</p>
+      <h2>2. Compte</h2>
+      <p>Pour utiliser Kuizo, il faut créer un compte avec une adresse e-mail valide. La personne qui crée un restaurant en devient le patron : elle invite son équipe et choisit ce que chacun voit. Chacun garde son mot de passe secret et reste responsable de ce qui est fait avec son compte.</p>
+      <h2>3. Essai gratuit</h2>
+      <p>Chaque nouveau restaurant a 14 jours d'essai gratuit, avec toutes les fonctions, sans carte bancaire. À la fin de l'essai, Kuizo passe en pause tant qu'aucune formule n'est choisie. Les données sont gardées.</p>
+      <h2>4. Formules et prix</h2>
+      <p>Essentiel : ${PLANS.essentiel.mois} € par mois ou ${PLANS.essentiel.an} € par an. Pro : ${PLANS.pro.mois} € par mois ou ${PLANS.pro.an} € par an. Les prix sont par restaurant, pour toute l'équipe. TVA non applicable, article 293 B du CGI. L'éditeur peut changer ses prix : le client est prévenu au moins 30 jours avant, et le nouveau prix ne s'applique qu'à la période suivante.</p>
+      <h2>5. Paiement et durée</h2>
+      <p>Le paiement se fait par carte bancaire, en ligne, par l'intermédiaire de Stripe. L'abonnement est payé d'avance et se renouvelle tout seul chaque mois ou chaque année. Le client peut l'arrêter quand il veut depuis « Gérer mon abonnement » : l'arrêt prend effet à la fin de la période déjà payée, sans remboursement de la période en cours. Si un paiement échoue, Kuizo prévient le client et peut mettre le restaurant en pause après quelques jours.</p>
+      <h2>6. Droit de rétractation</h2>
+      <p>Kuizo est vendu à des professionnels pour leur activité : le droit de rétractation des consommateurs ne s'applique pas.</p>
+      <h2>7. L'IA</h2>
+      <p>Les fonctions d'IA aident mais peuvent se tromper. Le client vérifie toujours une facture lue avant de la valider, et reste seul responsable de ses stocks, de ses prix, de ses recettes et du respect des règles d'hygiène et d'allergènes. L'usage de l'IA est limité à un montant par jour et par restaurant pour éviter les abus.</p>
+      <h2>8. Disponibilité et responsabilité</h2>
+      <p>L'éditeur fait au mieux pour que Kuizo marche tout le temps, sans pouvoir le garantir (maintenance, panne d'un prestataire). Kuizo est un outil d'aide : il ne remplace pas les obligations légales du restaurant (registres, affichages, droit du travail). La responsabilité de l'éditeur est limitée aux sommes payées par le client sur les 12 derniers mois.</p>
+      <h2>9. Données</h2>
+      <p>Les données du restaurant appartiennent au client. Elles sont traitées comme expliqué dans la page <a href="#confidentialite">Confidentialité</a>. Le client peut demander à tout moment une copie ou la suppression de ses données.</p>
+      <h2>10. Fin du contrat</h2>
+      <p>L'éditeur peut fermer un compte en cas d'usage frauduleux ou contraire à ces conditions, après avoir prévenu le client sauf urgence.</p>
+      <h2>11. Litiges</h2>
+      <p>Ces conditions suivent le droit français. En cas de désaccord, on cherche d'abord une solution à l'amiable en écrivant à ${lg(LEGAL.email)}. À défaut, les tribunaux compétents sont ceux du lieu du domicile de l'éditeur.</p>`,
+    confidentialite: `
+      <h2>Qui s'occupe de tes données</h2>
+      <p>${lg(LEGAL.editeur)}, éditeur de Kuizo. Contact : ${lg(LEGAL.email)}.</p>
+      <h2>Ce que Kuizo garde</h2>
+      <p>Ton e-mail et ton prénom, les restaurants et les équipes, le stock, les commandes et factures, les fiches techniques, le planning, les dispos, les congés et les heures pointées. Pour le paiement, Stripe garde tes informations de carte : Kuizo ne les voit jamais.</p>
+      <h2>Pourquoi</h2>
+      <p>Pour faire marcher l'appli (contrat), gérer l'abonnement et la facturation (contrat et obligations comptables), et garder l'appli sûre (intérêt légitime). Pas de publicité, pas de revente de données.</p>
+      <h2>Qui y a accès</h2>
+      <p>Dans un restaurant, chacun ne voit que ce que son rôle permet (patron, cuisine, salle). Prestataires : Supabase (hébergement des données), GitHub (hébergement du site), Stripe (paiement), Anthropic (l'IA qui lit les factures et propose des plats : seules la photo de la facture et la liste du stock lui sont envoyées, au moment où tu l'utilises), et le service d'envoi des e-mails de connexion. Certains de ces prestataires sont aux États-Unis : les transferts sont encadrés par les clauses contractuelles types de la Commission européenne.</p>
+      <h2>Combien de temps</h2>
+      <p>Tant que le compte existe. Après la suppression d'un compte ou d'un restaurant, les données sont effacées sous 30 jours, sauf les factures d'abonnement, gardées 10 ans pour la comptabilité.</p>
+      <h2>Tes droits</h2>
+      <p>Tu peux demander à voir, corriger, récupérer ou effacer tes données, ou t'opposer à un traitement, en écrivant à ${lg(LEGAL.email)}. Réponse sous un mois. Tu peux aussi te plaindre auprès de la CNIL (cnil.fr).</p>
+      <h2>Cookies</h2>
+      <p>Kuizo n'utilise pas de cookies de publicité ni de mesure d'audience. Il garde seulement ta connexion et tes réglages dans ton navigateur, ce qui est nécessaire pour que l'appli marche.</p>`
+  }[id];
+  $app.innerHTML = `<div class="legal">
+    <header class="l-nav"><a class="brand" href="#"><div class="logo-mark">K</div>Kuizo</a><div class="l-nav-btns"><a class="btn ghost small" href="${state.session ? "#accueil" : "#"}">Retour</a></div></header>
+    <article class="legal-in"><h1>${LEGAL_PAGES[id]}</h1>${body}
+      <p class="hint" style="margin-top:28px">${Object.entries(LEGAL_PAGES).filter(([k]) => k !== id).map(([k, t]) => `<a href="#${k}">${t}</a>`).join(" · ")}</p></article>
+  </div>`;
+  window.scrollTo(0, 0);
+}
+const legalId = () => { const h = location.hash.slice(1); return LEGAL_PAGES[h] ? h : null; };
+const legalLinks = () => Object.entries(LEGAL_PAGES).map(([k, t]) => `<a href="#${k}">${k === "cgv" ? "CGV" : t.split(" ")[0]}</a>`).join("");
+
 /* ---------- Pages à venir ---------- */
 function renderSoon(el, page) {
   el.innerHTML = `<div class="page-head"><div><h1>${page.label}</h1><p>Arrive à l'${page.soon.toLowerCase()} de la construction de Kuizo.</p></div></div>
@@ -669,13 +818,7 @@ function renderSettings(el, msg = "") {
         <button class="btn primary">Enregistrer</button>
       </form>
       <div class="card stack"><h3>Un autre établissement ?</h3><p class="hint" style="margin:0">Crée un deuxième restaurant. Tu passeras de l'un à l'autre en haut du menu.</p><button class="btn ghost" id="s-new">Créer un restaurant</button></div>
-      <form class="card stack" id="f-code">
-        <h3>Ta formule</h3>
-        ${r?.plan === "gratuit" ? `<p style="margin:0"><span class="tag ok">Gratuit à vie</span></p><p class="hint" style="margin:0">${esc(r?.name)} ne paiera jamais Kuizo.</p>`
-          : `<p class="hint" style="margin:0">Essai gratuit. Les prix arriveront plus tard. Si on t'a donné un code, entre-le ici.</p>
-        <label class="field">Code<input id="s-code" maxlength="40" autocomplete="off" autocapitalize="characters" placeholder="KUIZO-XXXX-XXXX-XXXX"></label>
-        <button class="btn primary">Valider le code</button>`}
-      </form>` : ""}
+      ${formulaCard()}` : ""}
       ${state.admin ? `<div class="card stack admin-card" id="admin">
         <h3>Outils Kuizo <span class="tag info">toi seul</span></h3>
         <p class="hint" style="margin:0">Un resto démo rempli de fausses données, où tu peux changer de rôle et tout remettre à zéro.</p>
@@ -684,7 +827,7 @@ function renderSettings(el, msg = "") {
         <form class="o-addp" id="a-code"><input id="a-note" maxlength="80" placeholder="Pour qui ? (facultatif)" aria-label="Pour qui"><input id="a-uses" inputmode="numeric" value="1" aria-label="Nombre d'utilisations" title="Nombre de restos qui peuvent l'utiliser"><button class="btn primary small">Créer un code</button></form>
         <ul class="pd-hist" id="a-codes"><li class="hint">Chargement…</li></ul>
       </div>` : ""}
-    </div>${msg}`;
+    </div>${msg}<p class="hint legal-links">${legalLinks()}</p>`;
   document.getElementById("f-me").addEventListener("submit", async (e) => {
     e.preventDefault();
     const { error } = await sb.from("members").update({ display_name: document.getElementById("s-me").value.trim() }).eq("restaurant_id", state.rid).eq("user_id", state.session.user.id);
@@ -698,6 +841,7 @@ function renderSettings(el, msg = "") {
     toast("Restaurant enregistré"); await loadMemberships(); renderShell();
   });
   document.getElementById("s-new")?.addEventListener("click", () => renderOnboard());
+  wireFormulaCard(el);
   document.getElementById("f-code")?.addEventListener("submit", async (e) => {
     e.preventDefault();
     const c = document.getElementById("s-code")?.value.trim();
@@ -2270,6 +2414,7 @@ function drawDispos(body, el) {
 
 /* ---------- IA : factures en photo et idées de plat du jour ---------- */
 async function callIA(kind, extra = {}) {
+  if (accessOf() !== "pro") throw new Error("L'IA est comprise dans la formule Pro. Tu peux changer de formule dans les réglages.");
   const { data, error } = await sb.functions.invoke("kuizo-ia", { body: { kind, restaurant_id: state.rid, ...extra } });
   if (error) {
     let msg = "L'IA ne répond pas pour l'instant. Réessaie dans un moment.";
@@ -2461,7 +2606,7 @@ function renderLanding() {
   $app.innerHTML = `<div class="land">
     <header class="l-nav">
       <a class="brand" href="#"><div class="logo-mark">K</div>Kuizo</a>
-      <nav><a href="#fonctions">Fonctions</a><a href="#comment">Comment ça marche</a></nav>
+      <nav><a href="#fonctions">Fonctions</a><a href="#comment">Comment ça marche</a><a href="#tarifs">Tarifs</a></nav>
       <div class="l-nav-btns"><a class="btn ghost small" href="#connexion">Se connecter</a><a class="btn primary small" href="#inscription">Créer mon compte</a></div>
     </header>
 
@@ -2486,7 +2631,7 @@ function renderLanding() {
       <div class="l-in">
         <h2>Ce que Kuizo fait pour toi</h2>
         <div class="l-feats">${feats.map(([i, t, d]) => `<article><span class="l-ico">${svg(i)}</span><h3>${t}</h3><p>${d}</p></article>`).join("")}</div>
-        <div class="l-ai"><div><strong>Bientôt : le plat du jour avec tes restes</strong><p>Une IA regarde ce qu'il te reste en stock et ce qui va périmer, puis te propose des idées de plats avec la recette, le coût et un prix conseillé.</p></div></div>
+        <div class="l-ai"><div><strong>Avec l'IA : tes factures en photo et le plat du jour</strong><p>Prends une facture en photo : Kuizo remplit le stock, met les prix à jour et compte la dépense. Et quand des produits vont périmer, l'IA te propose des idées de plat du jour.</p></div></div>
       </div>
     </section>
 
@@ -2506,19 +2651,28 @@ function renderLanding() {
       </div>
     </section>
 
+    <section class="l-band" id="tarifs">
+      <div class="l-in">
+        <h2>Tarifs</h2>
+        <p class="l-sub">14 jours d'essai gratuit, sans carte bancaire. Ensuite, un prix par restaurant pour toute l'équipe.</p>
+        <div class="plan-cards l-plans">${Object.entries(PLANS).map(([id, p]) => `<div class="plan-card ${id === "pro" ? "best" : ""}"><h4>${p.name}${id === "pro" ? ` <span class="tag info">avec l'IA</span>` : ""}</h4><p class="plan-price"><strong>${fmtPrix(p.mois)}</strong><span>par mois</span></p><p class="hint" style="margin:0">ou ${fmtPrix(p.an)} par an (2 mois offerts)</p><p style="margin:0">${p.text}</p><a class="btn ${id === "pro" ? "primary" : "ghost"}" href="#inscription">Essayer gratuitement</a></div>`).join("")}</div>
+        <p class="hint">Sans engagement. TVA non applicable, art. 293 B du CGI.</p>
+      </div>
+    </section>
+
     <section class="l-band">
       <div class="l-in l-who"><h2>Pensé pour</h2><ul>${who.map((w) => `<li>${w}</li>`).join("")}</ul></div>
     </section>
 
     <section class="l-cta">
       <div class="l-in">
-        <h2>Kuizo se construit avec les restaurateurs.</h2>
-        <p>Les fonctions arrivent une par une. Crée ton compte pour l'essayer dès maintenant et donner ton avis.</p>
+        <h2>Essaie Kuizo pendant 14 jours.</h2>
+        <p>Gratuit, sans carte bancaire. Crée ton restaurant, ajoute ton équipe, et vois si ça te fait gagner du temps.</p>
         <a class="btn primary" href="#inscription">Créer mon compte</a>
       </div>
     </section>
 
-    <footer class="l-foot"><span class="brand"><div class="logo-mark">K</div>Kuizo</span><span>L'appli des équipes de restaurant</span><a href="#connexion">Se connecter</a></footer>
+    <footer class="l-foot"><span class="brand"><div class="logo-mark">K</div>Kuizo</span><span>L'appli des équipes de restaurant</span><span class="legal-links">${legalLinks()}</span><a href="#connexion">Se connecter</a></footer>
   </div>`;
 }
 
@@ -2609,6 +2763,7 @@ function renderTeamDone(list) {
 
 /* ---------- Démarrage ---------- */
 async function start() {
+  if (legalId()) return renderLegal(legalId());
   if (state.recovery) return renderAuth("newpass");
   if (!state.session) {
     if (location.hash === "#inscription") return renderAuth("signup");
@@ -2622,6 +2777,7 @@ async function start() {
 }
 
 window.addEventListener("hashchange", () => {
+  if (legalId()) return renderLegal(legalId());
   if (state.session && me()) return renderShell();
   if (!state.session && !state.recovery && !/access_token|error=/.test(location.hash)) start();
 });
@@ -2636,6 +2792,12 @@ sb.auth.onAuthStateChange((event, session) => {
   lastUser = uid;
   setTimeout(start, 0);
 });
+
+/* Retour de la page de paiement */
+if (/[?&]paiement=ok/.test(location.search)) {
+  history.replaceState(null, "", location.pathname + location.hash);
+  setTimeout(async () => { toast("Merci ! Ton abonnement est en place."); try { await loadMemberships(); if (me()) renderShell(); } catch { /* rien */ } }, 4000);
+}
 
 /* Mise à jour automatique : si une nouvelle version est en ligne, on recharge une fois */
 (async () => {
