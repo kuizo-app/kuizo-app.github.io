@@ -18,6 +18,8 @@ Site : https://kuizo-app.github.io/
 - `schema-fiches.sql` : étape 4, fiches techniques et coûts
 - `schema-planning.sql` : étape 5, planning, dispos, congés, échanges, pointage
 - `schema-accueil.sql` : étape 6, plat du jour du midi
+- `schema-ia.sql` : étape 7, ce que coûte l'IA et l'entrée des factures lues
+- `fonction-kuizo-ia.ts` : la fonction Supabase « kuizo-ia » (Edge Functions) qui parle à l'IA. Sa clé est un secret Supabase `ANTHROPIC_API_KEY`, jamais dans les fichiers
 
 Ne mets jamais la clé « secret » ou « service_role » de Supabase dans ces fichiers.
 
@@ -34,6 +36,7 @@ Ne mets jamais la clé « secret » ou « service_role » de Supabase dans ces f
 9. Fiches techniques : coût de chaque plat, sous-recettes, objectif de coût matière
 10. Planning : semaine, services types, contrats, dispos, congés, échanges, pointage
 11. Accueil : qui travaille aujourd'hui, à valider, chiffres du patron, plat du jour du midi proposé par Kuizo
+12. IA : facture en photo ou PDF (stock, prix, dépenses, commande cochée) et idées de plat du jour, 3 € maximum par jour et par restaurant
 
 ## Réglages Supabase
 
@@ -46,4 +49,4 @@ Après une modification, augmente le numéro `?v=` dans `index.html` (par exempl
 
 ## Prochaine étape
 
-Étape 7 : l'IA (lecture des factures en photo, plat du jour avec les restes).
+Étape 8 : le lancement.
