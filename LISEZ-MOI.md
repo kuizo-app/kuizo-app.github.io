@@ -19,6 +19,8 @@ Site : https://kuizo-app.github.io/
 - `schema-planning.sql` : étape 5, planning, dispos, congés, échanges, pointage
 - `schema-accueil.sql` : étape 6, plat du jour du midi
 - `schema-ia.sql` : étape 7, ce que coûte l'IA et l'entrée des factures lues
+- `schema-formules.sql` : étape 8, l'essai de 14 jours, les formules Essentiel et Pro, et le paiement
+- `fonction-kuizo-paiement.ts` et `fonction-kuizo-stripe.ts` : les fonctions Supabase du paiement Stripe (secrets `STRIPE_SECRET_KEY` et `STRIPE_WEBHOOK_SECRET`)
 - `fonction-kuizo-ia.ts` : la fonction Supabase « kuizo-ia » (Edge Functions) qui parle à l'IA. Sa clé est un secret Supabase `ANTHROPIC_API_KEY`, jamais dans les fichiers
 
 Ne mets jamais la clé « secret » ou « service_role » de Supabase dans ces fichiers.
@@ -36,7 +38,8 @@ Ne mets jamais la clé « secret » ou « service_role » de Supabase dans ces f
 9. Fiches techniques : coût de chaque plat, sous-recettes, objectif de coût matière
 10. Planning : semaine, services types, contrats, dispos, congés, échanges, pointage
 11. Accueil : qui travaille aujourd'hui, à valider, chiffres du patron, plat du jour du midi proposé par Kuizo
-12. IA : facture en photo ou PDF (stock, prix, dépenses, commande cochée) et idées de plat du jour, 3 € maximum par jour et par restaurant
+12. IA (formule Pro) : facture en photo ou PDF (stock, prix, dépenses, commande cochée) et idées de plat du jour, 3 € maximum par jour et par restaurant
+13. Essai gratuit de 14 jours, formules Essentiel (19 €/mois) et Pro (39 €/mois), paiement Stripe, pages légales
 
 ## Réglages Supabase
 
@@ -49,4 +52,4 @@ Après une modification, augmente le numéro `?v=` dans `index.html` (par exempl
 
 ## Prochaine étape
 
-Étape 8 : le lancement.
+Fin du lancement : créer la micro-entreprise, compléter les pages légales (constante `LEGAL` dans `app.js`), brancher Stripe, le nom de domaine, les e-mails et Google.
