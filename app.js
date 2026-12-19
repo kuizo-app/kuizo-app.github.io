@@ -54,6 +54,7 @@ const icons = {
   team: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><circle cx="17.5" cy="9" r="2.5"/><path d="M16 14.2a5 5 0 0 1 6 4.8"/>',
   gear: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
   check: '<path d="M5 12l5 5 9-10"/>',
+  dots: '<circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/>',
   scan: '<path d="M4 7V5a1 1 0 0 1 1-1h2M17 4h2a1 1 0 0 1 1 1v2M20 17v2a1 1 0 0 1-1 1h-2M7 20H5a1 1 0 0 1-1-1v-2"/><path d="M8 8v8M11 8v8M14 8v8M17 8v8"/>'
 };
 const svg = (name) => `<svg viewBox="0 0 24 24" aria-hidden="true">${icons[name]}</svg>`;
@@ -63,7 +64,7 @@ const PAGES = [
   { id: "accueil", label: "Accueil", icon: "home", roles: ["patron", "cuisine", "salle"] },
   { id: "stock", label: "Stock", icon: "box", roles: ["patron", "cuisine"], text: "Ajoute tes produits à la main ou en scannant le code-barres, suis les dates de péremption et reçois une alerte avant qu'un produit manque." },
   { id: "commandes", label: "Commandes", icon: "truck", roles: ["patron", "cuisine"], text: "Kuizo prépare la commande de chaque fournisseur avec ce qu'il faut racheter, tu l'envoies par WhatsApp, SMS ou e-mail, et la livraison entre dans le stock." },
-  { id: "fiches", label: "Fiches techniques", short: "Fiches", icon: "book", roles: ["patron", "cuisine"], soon: "Étape 4", text: "Entre tes recettes : Kuizo calcule le coût de chaque portion, ta marge, et te prévient quand un prix d'achat la fait baisser." },
+  { id: "fiches", label: "Fiches techniques", short: "Fiches", icon: "book", roles: ["patron", "cuisine"], text: "Note les ingrédients de chaque plat : Kuizo calcule le coût de la portion, ta marge, et te prévient quand un plat coûte trop cher." },
   { id: "planning", label: "Planning", icon: "cal", roles: ["patron", "cuisine", "salle"], soon: "Étape 5", text: "Le planning de la semaine, les dispos de chacun, les échanges de services et le pointage, avec des alertes sur les heures." },
   { id: "equipe", label: "Équipe", icon: "team", roles: ["patron"] },
   { id: "reglages", label: "Réglages", icon: "gear", roles: ["patron", "cuisine", "salle"] }
@@ -177,7 +178,7 @@ async function loadMemberships() {
   const joined = await sb.rpc("accept_invitations");
   if (joined.data > 0) toast(joined.data > 1 ? "Tu as rejoint tes restaurants" : "Tu as rejoint ton restaurant");
   const { data, error } = await sb.from("members")
-    .select("restaurant_id, role, display_name, job_title, restaurants(id, name, city, owner_id, plan, is_demo)")
+    .select("restaurant_id, role, display_name, job_title, restaurants(id, name, city, owner_id, plan, is_demo, food_cost_target)")
     .eq("user_id", state.session.user.id)
     .order("created_at");
   if (error) throw error;
@@ -243,7 +244,8 @@ function renderShell() {
   const m = me();
   const picker = state.memberships.length > 1
     ? `<select id="pick" aria-label="Changer de restaurant">${state.memberships.map((x) => `<option value="${esc(x.restaurant_id)}" ${x.restaurant_id === state.rid ? "selected" : ""}>${esc(x.restaurants?.name)}</option>`).join("")}</select>` : "";
-  const mobileNav = allowed.filter((p) => ["accueil", "stock", "commandes", "planning", "equipe", "reglages"].includes(p.id)).slice(0, 5);
+  const mobileNav = allowed.length <= 5 ? allowed : allowed.slice(0, 4);
+  const moreNav = allowed.length <= 5 ? [] : allowed.slice(4);
   const gear = !mobileNav.some((p) => p.id === "reglages") ? `<a class="top-gear" href="#reglages" aria-label="Réglages">${svg("gear")}</a>` : "";
   $app.innerHTML = `<div class="shell">
     <aside class="side">
@@ -260,9 +262,14 @@ function renderShell() {
       ${resto()?.is_demo && state.admin ? `<div class="demo-bar"><span><b>Resto démo</b> · Voir comme</span><span class="demo-roles">${["patron", "cuisine", "salle"].map((r) => `<button data-role="${r}" aria-pressed="${m.role === r}">${ROLES[r]}</button>`).join("")}</span><button class="demo-reset" id="demo-reset">Remettre à zéro</button></div>` : ""}
       <main class="main" id="page"></main>
     </div>
-    <nav class="bottom">${mobileNav.map((p) => `<a href="#${p.id}" ${p.id === page.id ? 'aria-current="page"' : ""}>${svg(p.icon)}${p.short || p.label}</a>`).join("")}</nav>
+    <nav class="bottom">${mobileNav.map((p) => `<a href="#${p.id}" ${p.id === page.id ? 'aria-current="page"' : ""}>${svg(p.icon)}${p.short || p.label}</a>`).join("")}${moreNav.length ? `<button type="button" id="nav-more" ${moreNav.some((p) => p.id === page.id) ? 'aria-current="page"' : ""}>${svg("dots")}${moreNav.some((p) => p.id === page.id) ? esc(page.short || page.label) : "Plus"}</button>` : ""}</nav>
   </div>`;
   document.getElementById("logout").addEventListener("click", () => sb.auth.signOut());
+  document.getElementById("nav-more")?.addEventListener("click", () => {
+    sheet(`<h2>Plus</h2><nav class="more-nav">${moreNav.map((p) => `<a href="#${p.id}" ${p.id === page.id ? 'aria-current="page"' : ""}>${svg(p.icon)}<span>${p.label}</span>${p.soon ? '<span class="soon">bientôt</span>' : ""}</a>`).join("")}</nav>`, (box, close) => {
+      box.querySelectorAll("a").forEach((a) => a.addEventListener("click", () => close()));
+    });
+  });
   document.querySelectorAll(".demo-roles [data-role]").forEach((b) => b.addEventListener("click", async () => {
     if (b.dataset.role === myRole()) return;
     const { error } = await sb.rpc("demo_set_role", { p_restaurant: state.rid, p_role: b.dataset.role });
@@ -289,6 +296,7 @@ async function renderPage(page) {
   const el = document.getElementById("page");
   if (page.id === "stock") return renderStock(el);
   if (page.id === "commandes") return renderOrders(el);
+  if (page.id === "fiches") return renderFiches(el);
   if (page.soon) return renderSoon(el, page);
   if (page.id === "accueil") return renderHome(el);
   if (page.id === "equipe") return renderTeam(el);
@@ -310,7 +318,7 @@ async function renderHome(el) {
       <div class="card stack"><h3>Qui travaille aujourd'hui</h3><div class="empty"><strong>Le planning arrive à l'étape 5</strong><span>Tu verras ici l'équipe du jour, avec qui a déjà pointé.</span></div></div>
       <div class="card stack"><h3>Plat du jour</h3><div class="empty"><strong>Bientôt proposé par l'IA</strong><span>Kuizo te suggérera des plats avec ce qu'il te reste en stock.</span></div></div>
       ${m.role === "patron" ? `<div class="card stack"><h3>Ton équipe</h3><div id="h-team" class="hint">Chargement…</div><a class="btn ghost" href="#equipe">Gérer l'équipe</a></div>` : ""}
-      <div class="card stack"><h3>Kuizo se construit</h3><ul class="steps">${steps.map((s, i) => `<li class="${i <= 2 ? "done" : i === 3 ? "now" : ""}"><span class="dot">${i <= 2 ? svg("check").replace("<svg", '<svg width="14" height="14" stroke="currentColor" fill="none" stroke-width="3"') : i + 1}</span><span>${s}</span></li>`).join("")}</ul></div>
+      <div class="card stack"><h3>Kuizo se construit</h3><ul class="steps">${steps.map((s, i) => `<li class="${i <= 3 ? "done" : i === 4 ? "now" : ""}"><span class="dot">${i <= 3 ? svg("check").replace("<svg", '<svg width="14" height="14" stroke="currentColor" fill="none" stroke-width="3"') : i + 1}</span><span>${s}</span></li>`).join("")}</ul></div>
     </div>`;
   if (m.role !== "salle") {
     loadOrders().catch(() => loadStock()).then(() => {
@@ -1415,6 +1423,334 @@ function drawSpend(el, body) {
       ${changes.length ? `<ul class="pd-hist">${changes.map((c) => { const p = prod(c.product_id); return `<li><span>${esc(new Date(c.created_at).toLocaleDateString("fr-FR", { day: "numeric", month: "short" }))}</span><span><strong>${esc(p?.name || "Produit supprimé")}</strong> · ${esc(supplierOf(c.supplier_id)?.name || "")}<br><small class="hint">${esc(fmtPrice(c.old_price))} → ${esc(fmtPrice(c.new_price))}${p ? " / " + esc(p.unit) : ""}</small></span><b class="neg">+${Math.round((c.new_price - c.old_price) / c.old_price * 100)} %</b></li>`; }).join("")}</ul>` : `<p class="hint">Aucune hausse ces 60 derniers jours. Kuizo compare le prix de chaque livraison au prix précédent.</p>`}
     </div></div>`;
   body.querySelector("#sp-month").addEventListener("change", (e) => { ord.month = e.target.value; drawSpend(el, body); });
+}
+
+/* ---------- Fiches techniques ---------- */
+const CATS = ["Entrée", "Plat", "Dessert", "Boisson", "Autre"];
+const fic = { recipes: [], items: [], tab: "plat", q: "" };
+const UNIT_GROUP = { kg: ["kg", "g"], g: ["g", "kg"], L: ["L", "cl"], cl: ["cl", "L"] };
+const unitsFor = (u) => UNIT_GROUP[u] || [u];
+const unitFactor = (from, to) => from === to ? 1 : ({ "g>kg": 0.001, "kg>g": 1000, "cl>L": 0.01, "L>cl": 100 })[from + ">" + to] ?? null;
+const costTarget = () => Number(resto()?.food_cost_target || 30);
+const fmtPct = (n) => n.toLocaleString("fr-FR", { maximumFractionDigits: 1 }) + " %";
+const recipeOf = (id) => fic.recipes.find((r) => r.id === id);
+const itemsOf = (id) => fic.items.filter((i) => i.recipe_id === id).sort((a, b) => a.position - b.position);
+const usedIn = (id) => [...new Set(fic.items.filter((i) => i.sub_recipe_id === id).map((i) => recipeOf(i.recipe_id)?.name).filter(Boolean))];
+
+async function loadFiches() {
+  await loadStock();
+  const [r, i] = await Promise.all([
+    sb.from("recipes").select("*").eq("restaurant_id", state.rid).order("name"),
+    sb.from("recipe_items").select("*").eq("restaurant_id", state.rid)
+  ]);
+  if (r.error) throw r.error;
+  if (i.error) throw i.error;
+  fic.recipes = r.data; fic.items = i.data;
+}
+
+/* Coût d'une fiche (sous-recettes comprises) et produits sans prix */
+function costOf(rid, depth = 0) {
+  const out = { total: 0, missing: [] };
+  if (depth > 20) return out;
+  for (const it of itemsOf(rid)) {
+    if (it.product_id) {
+      const p = prod(it.product_id);
+      if (!p) continue;
+      if (p.price == null) { out.missing.push(p.name); continue; }
+      out.total += Number(it.qty) * (unitFactor(it.unit, p.unit) ?? 0) * Number(p.price);
+    } else {
+      const s = recipeOf(it.sub_recipe_id);
+      if (!s) continue;
+      const c = costOf(s.id, depth + 1);
+      out.total += Number(it.qty) * (unitFactor(it.unit, s.yield_unit) ?? 0) * c.total / Number(s.yield_qty);
+      out.missing.push(...c.missing);
+    }
+  }
+  out.missing = [...new Set(out.missing)];
+  return out;
+}
+function ratioOf(r) {
+  const c = costOf(r.id);
+  if (r.kind !== "plat" || !Number(r.price)) return { ...c, pct: null, coef: null, ht: null };
+  const ht = Number(r.price) / (1 + Number(r.vat) / 100);
+  return { ...c, ht, pct: c.total / ht * 100, coef: c.total > 0 ? ht / c.total : null };
+}
+const priceFor = (cost, vat) => cost / (costTarget() / 100) * (1 + Number(vat) / 100);
+function pctTag(r, x) {
+  if (r.kind !== "plat") return "";
+  if (!Number(r.price)) return `<span class="tag warn">Pas de prix de vente</span>`;
+  return `<span class="tag ${x.pct > costTarget() ? "bad" : "ok"}">${esc(fmtPct(x.pct))}</span>`;
+}
+
+/* Ce qui sort du stock pour une quantité préparée */
+function explode(rid, mult, acc = {}, depth = 0) {
+  if (depth > 20) return acc;
+  for (const it of itemsOf(rid)) {
+    if (it.product_id) {
+      const p = prod(it.product_id);
+      if (p) acc[p.id] = (acc[p.id] || 0) + Number(it.qty) * (unitFactor(it.unit, p.unit) ?? 0) * mult;
+    } else {
+      const s = recipeOf(it.sub_recipe_id);
+      if (s) explode(s.id, Number(it.qty) * (unitFactor(it.unit, s.yield_unit) ?? 0) / Number(s.yield_qty) * mult, acc, depth + 1);
+    }
+  }
+  return acc;
+}
+
+async function renderFiches(el) {
+  el.innerHTML = `<div class="page-head"><div><h1>Fiches techniques</h1><p>Chargement…</p></div></div>`;
+  try { await loadFiches(); } catch (e) { el.innerHTML += `<p class="error">${esc(frError(e))}</p>`; return; }
+  drawFiches(el);
+}
+
+function drawFiches(el) {
+  const plats = fic.recipes.filter((r) => r.kind === "plat"), sous = fic.recipes.filter((r) => r.kind === "sous");
+  const over = plats.map((r) => ({ r, x: ratioOf(r) })).filter(({ x }) => x.pct != null && x.pct > costTarget());
+  const q = fic.q.trim().toLowerCase();
+  const list = (fic.tab === "plat" ? plats : sous).filter((r) => !q || r.name.toLowerCase().includes(q)).sort(byName);
+  const groups = fic.tab === "plat"
+    ? [...CATS, null].map((c) => ({ name: c || "Sans catégorie", items: list.filter((r) => (r.category || null) === c) })).filter((g) => g.items.length)
+    : [{ name: "", items: list }].filter((g) => g.items.length);
+  const row = (r) => {
+    const x = ratioOf(r), n = itemsOf(r.id).length;
+    return `<li data-r="${esc(r.id)}">
+      <button class="f-name" data-act="open"><strong>${esc(r.name)}</strong><small>${n} ingrédient${n > 1 ? "s" : ""}${r.kind === "sous" ? ` · donne ${esc(fmtQty(r.yield_qty))} ${esc(r.yield_unit)}` : ""}${x.missing.length ? ` · <span class="f-miss">prix manquant</span>` : ""}</small></button>
+      <span class="f-cost"><b>${esc(fmtPrice(r.kind === "sous" ? x.total / Number(r.yield_qty) : x.total))}</b><small>${r.kind === "sous" ? "par " + esc(r.yield_unit) : "coût portion"}</small></span>
+      ${r.kind === "plat" ? `<span class="f-cost"><b>${Number(r.price) ? esc(fmtPrice(r.price)) : "–"}</b><small>prix TTC</small></span>` : "<span></span>"}
+      <span class="f-tag">${pctTag(r, x)}</span>
+      <button class="btn ghost small" data-act="make">J'ai préparé</button>
+    </li>`;
+  };
+  el.innerHTML = `<div class="page-head"><div><h1>Fiches techniques</h1><p>Objectif : coût matière sous ${esc(fmtPct(costTarget()))} du prix HT${myRole() === "patron" ? ` · <button class="linkbtn" id="f-target">changer</button>` : ""}</p></div>
+      <div class="btns"><button class="btn ghost small" id="f-new-sous">+ Sous-recette</button><button class="btn primary small" id="f-new-plat">+ Nouveau plat</button></div></div>
+    ${over.length ? `<div class="alerts"><div class="alert bad" style="cursor:default"><strong>${over.length} plat${over.length > 1 ? "s" : ""} au-dessus de ${esc(fmtPct(costTarget()))}</strong><span>${esc(over.slice(0, 4).map(({ r, x }) => `${r.name} (${fmtPct(x.pct)})`).join(", "))}${over.length > 4 ? "…" : ""}</span></div></div>` : ""}
+    <div class="o-tabs" role="tablist"><button role="tab" data-t="plat" aria-selected="${fic.tab === "plat"}">Plats <span class="o-count">${plats.length}</span></button><button role="tab" data-t="sous" aria-selected="${fic.tab === "sous"}">Sous-recettes <span class="o-count">${sous.length}</span></button></div>
+    <div class="s-tools"><input id="f-q" type="search" placeholder="Rechercher une fiche" aria-label="Rechercher une fiche" value="${esc(fic.q)}"></div>
+    ${!list.length ? `<div class="card empty" style="padding:28px">${q ? `<strong>Aucune fiche ne correspond</strong>` : fic.tab === "plat"
+      ? `<strong>Crée ta première fiche</strong><span>Ajoute les ingrédients pris dans ton stock avec leurs quantités : Kuizo calcule le coût de la portion et ta marge.</span><button class="btn primary" id="f-new2">+ Nouveau plat</button>`
+      : `<strong>Pas encore de sous-recette</strong><span>Une sauce, un fond, une pâte… que tu utilises dans plusieurs plats. Son coût se reporte tout seul dans chaque plat.</span><button class="btn primary" id="f-new2">+ Sous-recette</button>`}</div>`
+      : groups.map((g) => `<section class="s-group">${g.name ? `<h2>${esc(g.name)}</h2>` : ""}<ul class="f-list">${g.items.map(row).join("")}</ul></section>`).join("")}`;
+
+  el.querySelectorAll("[data-t]").forEach((b) => b.addEventListener("click", () => { fic.tab = b.dataset.t; drawFiches(el); }));
+  el.querySelector("#f-q").addEventListener("input", (e) => { fic.q = e.target.value; const pos = e.target.selectionStart; drawFiches(el); const i = el.querySelector("#f-q"); i.focus(); i.setSelectionRange(pos, pos); });
+  el.querySelector("#f-new-plat").addEventListener("click", () => newRecipe(el, "plat"));
+  el.querySelector("#f-new-sous").addEventListener("click", () => newRecipe(el, "sous"));
+  el.querySelector("#f-new2")?.addEventListener("click", () => newRecipe(el, fic.tab));
+  el.querySelector("#f-target")?.addEventListener("click", () => targetForm(el));
+  el.querySelectorAll(".f-list [data-act]").forEach((b) => b.addEventListener("click", () => {
+    const r = recipeOf(b.closest("li").dataset.r);
+    if (b.dataset.act === "open") openRecipe(el, r.id);
+    if (b.dataset.act === "make") makeForm(el, r);
+  }));
+}
+
+function targetForm(el) {
+  sheet(`<h2>Objectif de coût matière</h2><p class="hint" style="margin:0">Part du prix de vente HT que coûtent les ingrédients. 25 à 30 % est courant en restauration. Au-dessus, Kuizo met le plat en alerte.</p>
+    <form class="stack" id="tf"><label class="field">Objectif (%)<input id="tf-v" inputmode="decimal" value="${esc(String(costTarget()).replace(".", ","))}"></label><button class="btn primary">Enregistrer</button></form>`, (box, close) => {
+    box.querySelector("#tf").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const v = num(box.querySelector("#tf-v").value);
+      if (!(v >= 1 && v <= 100)) return toast("Indique un pourcentage entre 1 et 100");
+      const { error } = await sb.rpc("set_food_cost_target", { p_restaurant: state.rid, p_target: v });
+      if (error) return toast(frError(error));
+      close(); await loadMemberships(); toast("Objectif enregistré"); drawFiches(el);
+    });
+  });
+}
+
+function newRecipe(el, kind) {
+  sheet(`<h2>${kind === "plat" ? "Nouveau plat" : "Nouvelle sous-recette"}</h2>
+    <form class="stack" id="nr">
+      <label class="field">Nom<input id="nr-n" maxlength="80" required placeholder="${kind === "plat" ? "Risotto aux cèpes" : "Sauce tomate maison"}"></label>
+      ${kind === "plat" ? `<div class="row2"><label class="field">Catégorie<select id="nr-c">${CATS.map((c) => `<option ${c === "Plat" ? "selected" : ""}>${c}</option>`).join("")}</select></label>
+        <label class="field">Prix de vente TTC (€)<input id="nr-p" inputmode="decimal" placeholder="18,50"></label></div>`
+        : `<div class="row2"><label class="field">Elle donne<input id="nr-y" inputmode="decimal" value="1"></label><label class="field">Unité<select id="nr-u">${UNITS.map((u) => `<option ${u === "L" ? "selected" : ""}>${u}</option>`).join("")}</select></label></div>
+        <p class="hint" style="margin:0">Ex : ta sauce tomate donne 2 L. Dans un plat, tu mettras « 15 cl de sauce tomate ».</p>`}
+      <p id="nr-msg"></p><button class="btn primary">Créer et ajouter les ingrédients</button>
+    </form>`, (box, close) => {
+    box.querySelector("#nr").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const msg = box.querySelector("#nr-msg"), err = (t) => { msg.className = "error"; msg.textContent = t; };
+      const row = { restaurant_id: state.rid, name: box.querySelector("#nr-n").value.trim(), kind };
+      if (!row.name) return err("Indique un nom.");
+      if (kind === "plat") {
+        row.category = box.querySelector("#nr-c").value;
+        const p = box.querySelector("#nr-p").value.trim();
+        row.price = p ? num(p) : null;
+        if (row.price !== null && !(row.price >= 0)) return err("Le prix doit être un nombre.");
+      } else {
+        row.yield_qty = num(box.querySelector("#nr-y").value); row.yield_unit = box.querySelector("#nr-u").value;
+        if (!(row.yield_qty > 0)) return err("Indique ce que donne la recette.");
+      }
+      const { data, error } = await sb.from("recipes").insert(row).select().single();
+      if (error) return err(/recipes_resto_name/.test(error.message) ? "Une fiche porte déjà ce nom." : frError(error));
+      close(); fic.recipes.push(data); fic.tab = kind; openRecipe(el, data.id);
+    });
+  });
+}
+
+async function reloadRecipe(el, id) { try { await loadFiches(); } catch (e) { return toast(frError(e)); } openRecipe(el, id); }
+
+function openRecipe(el, id) {
+  const r = recipeOf(id);
+  if (!r) return drawFiches(el);
+  const x = ratioOf(r), its = itemsOf(r.id);
+  const subs = fic.recipes.filter((s) => s.kind === "sous" && s.id !== r.id).sort(byName);
+  const prods = stock.products.slice().sort(byName);
+  const lineCost = (it) => {
+    if (it.product_id) { const p = prod(it.product_id); return p && p.price != null ? Number(it.qty) * (unitFactor(it.unit, p.unit) ?? 0) * Number(p.price) : null; }
+    const s = recipeOf(it.sub_recipe_id); if (!s) return null;
+    return Number(it.qty) * (unitFactor(it.unit, s.yield_unit) ?? 0) * costOf(s.id).total / Number(s.yield_qty);
+  };
+  el.innerHTML = `<button class="linkbtn o-back" id="r-back">← Toutes les fiches</button>
+    <div class="page-head"><div><h1>${esc(r.name)}</h1><p>${r.kind === "plat" ? esc(r.category || "Plat") : `Sous-recette · donne ${esc(fmtQty(r.yield_qty))} ${esc(r.yield_unit)}`}</p></div>
+      <div class="btns"><button class="btn danger small" id="r-del">Supprimer</button><button class="btn ghost small" id="r-edit">Modifier</button><button class="btn primary small" id="r-make">J'ai préparé</button></div></div>
+    <div class="grid2 f-grid">
+      <div class="card stack">
+        <h3>Ingrédients</h3>
+        <ul class="o-lines o-edit f-items">${its.map((it) => {
+          const p = it.product_id ? prod(it.product_id) : null, s = it.sub_recipe_id ? recipeOf(it.sub_recipe_id) : null;
+          const base = p ? p.unit : s?.yield_unit, c = lineCost(it);
+          return `<li data-i="${esc(it.id)}"><div class="o-prod"><strong>${esc(p?.name || s?.name || "Supprimé")}</strong><small>${s ? "Sous-recette" : p && p.price != null ? `${esc(fmtPrice(p.price))} / ${esc(p.unit)}` : `<span class="f-miss">prix manquant dans le stock</span>`}</small></div>
+            <span class="o-qty"><input class="fi-q" inputmode="decimal" value="${esc(String(Number(it.qty)).replace(".", ","))}" aria-label="Quantité"><select class="fi-u" aria-label="Unité">${unitsFor(base).map((u) => `<option ${u === it.unit ? "selected" : ""}>${u}</option>`).join("")}</select></span>
+            <span class="o-price">${c != null ? esc(fmtPrice(c)) : "–"}</span>
+            <button class="o-del" aria-label="Retirer">×</button></li>`;
+        }).join("") || `<li class="hint">Ajoute le premier ingrédient ci-dessous.</li>`}</ul>
+        <form class="o-addp" id="fi-add">
+          <select id="fi-p" aria-label="Ingrédient"><option value="">+ Ajouter un ingrédient…</option>${prods.length ? `<optgroup label="Produits du stock">${prods.map((p) => `<option value="p:${esc(p.id)}">${esc(p.name)} (${esc(p.unit)})</option>`).join("")}</optgroup>` : ""}${subs.length ? `<optgroup label="Sous-recettes">${subs.map((s) => `<option value="s:${esc(s.id)}">${esc(s.name)} (${esc(s.yield_unit)})</option>`).join("")}</optgroup>` : ""}</select>
+          <input id="fi-q" inputmode="decimal" placeholder="Qté" aria-label="Quantité"><select id="fi-u" aria-label="Unité"></select>
+          <button class="btn ghost small">Ajouter</button>
+        </form>
+        ${!prods.length ? `<p class="hint" style="margin:0">Tes ingrédients viennent du stock : ajoute d'abord tes produits dans <a href="#stock">Stock</a>.</p>` : ""}
+      </div>
+      <div class="card stack f-sum">
+        <h3>Coût</h3>
+        ${r.kind === "plat" ? `
+          <div class="f-big"><span>Coût matière de la portion</span><b>${esc(fmtPrice(x.total))}</b></div>
+          <div class="f-row"><span>Prix de vente</span><b>${Number(r.price) ? `${esc(fmtPrice(r.price))} TTC · ${esc(fmtPrice(x.ht))} HT` : "pas encore fixé"}</b></div>
+          ${x.pct != null ? `<div class="f-row"><span>Coût matière</span><b>${pctTag(r, x)}</b></div><div class="f-row"><span>Coefficient</span><b>${x.coef ? "× " + x.coef.toLocaleString("fr-FR", { maximumFractionDigits: 2 }) : "–"}</b></div><div class="f-row"><span>Marge par portion (HT)</span><b>${esc(fmtPrice(x.ht - x.total))}</b></div>` : ""}
+          ${x.total > 0 ? `<p class="f-advice ${x.pct != null && x.pct > costTarget() ? "bad" : ""}">Pour rester à ${esc(fmtPct(costTarget()))}, vends-le au moins <b>${esc(fmtPrice(priceFor(x.total, r.vat)))} TTC</b>.</p>` : ""}`
+        : `<div class="f-big"><span>Coût total (${esc(fmtQty(r.yield_qty))} ${esc(r.yield_unit)})</span><b>${esc(fmtPrice(x.total))}</b></div>
+          <div class="f-row"><span>Coût par ${esc(r.yield_unit)}</span><b>${esc(fmtPrice(x.total / Number(r.yield_qty)))}</b></div>
+          ${usedIn(r.id).length ? `<p class="hint" style="margin:0">Utilisée dans : ${esc(usedIn(r.id).join(", "))}</p>` : ""}`}
+        ${x.missing.length ? `<p class="o-under-msg">Prix d'achat manquant pour : ${esc(x.missing.join(", "))}. Ajoute-le dans la fiche du produit (Stock) pour un coût juste.</p>` : ""}
+      </div>
+    </div>`;
+
+  el.querySelector("#r-back").addEventListener("click", () => drawFiches(el));
+  el.querySelector("#r-make").addEventListener("click", () => makeForm(el, r));
+  el.querySelector("#r-edit").addEventListener("click", () => editRecipe(el, r));
+  el.querySelector("#r-del").addEventListener("click", async (e) => {
+    const b = e.currentTarget, used = usedIn(r.id);
+    if (used.length) return toast(`Retire-la d'abord de : ${used.join(", ")}`);
+    if (b.dataset.ok !== "1") { b.dataset.ok = "1"; b.textContent = "Supprimer pour de bon ?"; return; }
+    const { error } = await sb.from("recipes").delete().eq("id", r.id);
+    if (error) return toast(frError(error));
+    toast("Fiche supprimée"); await loadFiches(); drawFiches(el);
+  });
+  el.querySelectorAll(".f-items li[data-i]").forEach((li) => {
+    const iid = li.dataset.i;
+    const save = async () => {
+      const q = num(li.querySelector(".fi-q").value);
+      if (!(q > 0)) return toast("La quantité doit être plus grande que 0");
+      const { error } = await sb.from("recipe_items").update({ qty: q, unit: li.querySelector(".fi-u").value }).eq("id", iid);
+      if (error) return toast(frError(error));
+      reloadRecipe(el, r.id);
+    };
+    li.querySelector(".fi-q").addEventListener("change", save);
+    li.querySelector(".fi-u").addEventListener("change", save);
+    li.querySelector(".o-del").addEventListener("click", async () => {
+      const { error } = await sb.from("recipe_items").delete().eq("id", iid);
+      if (error) return toast(frError(error));
+      reloadRecipe(el, r.id);
+    });
+  });
+  const sel = el.querySelector("#fi-p"), usel = el.querySelector("#fi-u");
+  const setUnits = () => {
+    const [t, id] = sel.value.split(":");
+    const base = t === "p" ? prod(id)?.unit : t === "s" ? recipeOf(id)?.yield_unit : null;
+    const us = base ? unitsFor(base) : [];
+    const pref = base === "kg" ? "g" : base === "L" ? "cl" : base;
+    usel.innerHTML = us.map((u) => `<option ${u === pref ? "selected" : ""}>${u}</option>`).join("");
+    usel.hidden = !us.length;
+  };
+  setUnits();
+  sel.addEventListener("change", () => { setUnits(); el.querySelector("#fi-q").focus(); });
+  el.querySelector("#fi-add").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const [t, id] = sel.value.split(":"), q = num(el.querySelector("#fi-q").value);
+    if (!id) return toast("Choisis un ingrédient");
+    if (!(q > 0)) return toast("Indique la quantité");
+    const row = { restaurant_id: state.rid, recipe_id: r.id, qty: q, unit: usel.value, position: its.length };
+    if (t === "p") row.product_id = id; else row.sub_recipe_id = id;
+    const { error } = await sb.from("recipe_items").insert(row);
+    if (error) return toast(frError(error));
+    reloadRecipe(el, r.id);
+  });
+}
+
+function editRecipe(el, r) {
+  sheet(`<h2>Modifier la fiche</h2>
+    <form class="stack" id="er">
+      <label class="field">Nom<input id="er-n" maxlength="80" required value="${esc(r.name)}"></label>
+      ${r.kind === "plat" ? `<div class="row2"><label class="field">Catégorie<select id="er-c">${CATS.map((c) => `<option ${c === r.category ? "selected" : ""}>${c}</option>`).join("")}</select></label>
+        <label class="field">Prix de vente TTC (€)<input id="er-p" inputmode="decimal" value="${r.price != null ? esc(String(r.price).replace(".", ",")) : ""}"></label></div>
+        <label class="field">TVA<select id="er-v">${[10, 20, 5.5, 0].map((v) => `<option value="${v}" ${Number(r.vat) === v ? "selected" : ""}>${String(v).replace(".", ",")} %${v === 10 ? " (plats sur place)" : v === 20 ? " (alcool)" : v === 5.5 ? " (vente à emporter non consommée tout de suite)" : ""}</option>`).join("")}</select></label>`
+        : `<div class="row2"><label class="field">Elle donne<input id="er-y" inputmode="decimal" value="${esc(String(Number(r.yield_qty)).replace(".", ","))}"></label><label class="field">Unité<select id="er-u">${UNITS.map((u) => `<option ${u === r.yield_unit ? "selected" : ""}>${u}</option>`).join("")}</select></label></div>`}
+      <p id="er-msg"></p><button class="btn primary">Enregistrer</button>
+    </form>`, (box, close) => {
+    box.querySelector("#er").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const msg = box.querySelector("#er-msg"), err = (t) => { msg.className = "error"; msg.textContent = t; };
+      const row = { name: box.querySelector("#er-n").value.trim() };
+      if (!row.name) return err("Indique un nom.");
+      if (r.kind === "plat") {
+        row.category = box.querySelector("#er-c").value;
+        const p = box.querySelector("#er-p").value.trim();
+        row.price = p ? num(p) : null; row.vat = Number(box.querySelector("#er-v").value);
+        if (row.price !== null && !(row.price >= 0)) return err("Le prix doit être un nombre.");
+      } else {
+        row.yield_qty = num(box.querySelector("#er-y").value); row.yield_unit = box.querySelector("#er-u").value;
+        if (!(row.yield_qty > 0)) return err("Indique ce que donne la recette.");
+        if (row.yield_unit !== r.yield_unit && unitFactor(row.yield_unit, r.yield_unit) === null && usedIn(r.id).length) return err(`Cette unité ne va pas avec les plats qui l'utilisent (${usedIn(r.id).join(", ")}).`);
+      }
+      const { error } = await sb.from("recipes").update(row).eq("id", r.id);
+      if (error) return err(/recipes_resto_name/.test(error.message) ? "Une fiche porte déjà ce nom." : frError(error));
+      close(); toast("Fiche enregistrée"); reloadRecipe(el, r.id);
+    });
+  });
+}
+
+/* « J'ai préparé » : les ingrédients sortent du stock */
+function makeForm(el, r) {
+  const isPlat = r.kind === "plat";
+  sheet(`<h2>J'ai préparé : ${esc(r.name)}</h2>
+    <form class="stack" id="mk">
+      <label class="field">${isPlat ? "Combien de portions ?" : `Quelle quantité (${esc(r.yield_unit)}) ?`}<input id="mk-q" inputmode="decimal" value="${isPlat ? "1" : esc(String(Number(r.yield_qty)).replace(".", ","))}"></label>
+      <div id="mk-prev"></div>
+      <button class="btn primary">Retirer du stock</button>
+    </form>`, (box, close) => {
+    const prev = () => {
+      const q = num(box.querySelector("#mk-q").value), box2 = box.querySelector("#mk-prev");
+      if (!(q > 0)) { box2.innerHTML = ""; return; }
+      const need = explode(r.id, isPlat ? q : q / Number(r.yield_qty));
+      const rows = Object.entries(need).map(([pid, n]) => ({ p: prod(pid), n })).filter((x) => x.p && x.n > 0).sort((a, b) => byName(a.p, b.p));
+      box2.innerHTML = rows.length ? `<p class="hint" style="margin:0 0 6px">Va sortir du stock :</p><ul class="pd-lots">${rows.map(({ p, n }) => `<li><span>${esc(p.name)}</span><span class="${n > p.total + 1e-9 ? "f-miss" : ""}">${esc(fmtQty(Math.round(n * 1000) / 1000))} ${esc(p.unit)}${n > p.total + 1e-9 ? ` (il en reste ${esc(fmtQty(p.total))})` : ""}</span></li>`).join("")}</ul>` : `<p class="hint">Cette fiche n'a pas encore d'ingrédient.</p>`;
+    };
+    box.querySelector("#mk-q").addEventListener("input", prev); prev();
+    box.querySelector("#mk").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const q = num(box.querySelector("#mk-q").value);
+      if (!(q > 0)) return toast("Indique une quantité");
+      if (!itemsOf(r.id).length) return toast("Ajoute d'abord des ingrédients");
+      const { data, error } = await sb.rpc("recipe_make", { p_recipe: r.id, p_qty: q });
+      if (error) return toast(frError(error));
+      close();
+      toast(data?.length ? `Stock mis à jour. Il manquait : ${data.map((m) => `${fmtQty(m.missing)} ${m.unit} de ${m.name}`).join(", ")}` : "Stock mis à jour");
+      try { await loadFiches(); } catch {}
+      if (el.querySelector("#r-back")) openRecipe(el, r.id); else drawFiches(el);
+    });
+  });
 }
 
 /* Carte Commandes de l'accueil */
