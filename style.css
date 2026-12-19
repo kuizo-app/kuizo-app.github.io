@@ -528,3 +528,24 @@ button,input,select{font:inherit;font-size:16px}
 .pl-what{display:grid;gap:4px}
 .pl-myshift{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 @media(max-width:600px){.pl-clock{flex-direction:column;align-items:stretch}.pl-mine li{grid-template-columns:1fr}}
+
+/* ---------- Accueil ---------- */
+.h-part{margin:4px 0 0;font-size:12px;font-weight:800;text-transform:uppercase;letter-spacing:.06em;color:var(--gris)}
+.h-alerts li small{font-size:13px}
+.h-alerts li a{color:var(--texte);font-weight:700}
+.h-special{display:flex;align-items:baseline;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.h-special strong{font-size:22px;line-height:1.2}
+.h-price{font-size:18px;font-weight:800;color:var(--acier)}
+.h-sugg{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.h-sugg li{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;background:var(--fond);border-radius:12px}
+.h-sugg li span{display:grid;gap:2px}
+.h-sugg li small{color:#9a4d00;font-size:13px}
+.h-stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.h-stat{display:grid;gap:2px;padding:12px;border-radius:12px;background:var(--fond);color:var(--texte);text-decoration:none}
+.h-stat:hover{background:var(--acier-clair)}
+.h-stat small{font-size:12px;font-weight:700;color:var(--gris)}
+.h-stat strong{font-size:21px}
+.h-stat>span{font-size:12px;color:var(--gris)}
+.h-stat strong .neg{color:var(--rouge)}
+.h-stat strong .pos{color:var(--vert)}
+.h-part a{color:inherit}
