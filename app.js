@@ -50,6 +50,12 @@ const icons = {
   box: '<path d="M21 8l-9-5-9 5 9 5 9-5z"/><path d="M3 8v8l9 5 9-5V8"/><path d="M12 13v8"/>',
   truck: '<path d="M3 6h11v10H3z"/><path d="M14 10h4l3 3v3h-7"/><circle cx="7" cy="18" r="2"/><circle cx="17" cy="18" r="2"/>',
   book: '<path d="M4 4h10a4 4 0 0 1 4 4v12H8a4 4 0 0 1-4-4z"/><path d="M8 8h6M8 12h6"/>',
+  phone: '<path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2"/>',
+  chat: '<path d="M21 12a8 8 0 0 1-11.8 7L4 20l1.1-4.6A8 8 0 1 1 21 12z"/>',
+  sms: '<rect x="3" y="5" width="18" height="13" rx="3"/><path d="M8 18l-2 3M8 11h8"/>',
+  mail: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/>',
+  edit: '<path d="M4 20h4L19 9l-4-4L4 16v4z"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
   cal: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
   team: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><circle cx="17.5" cy="9" r="2.5"/><path d="M16 14.2a5 5 0 0 1 6 4.8"/>',
   gear: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
@@ -545,6 +551,165 @@ function homeStats(d) {
   </div>`;
 }
 
+/* ---------- Champs plus jolis : calendrier, heures, listes de propositions ---------- */
+const normTxt = (s) => String(s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+const MOIS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
+const fmtLongDate = (v) => { if (!v) return ""; const d = parseYmd(v); return d.toLocaleDateString("fr-FR", { weekday: "short", day: "numeric", month: "long", year: d.getFullYear() !== new Date().getFullYear() ? "numeric" : undefined }); };
+const fmtHM = (v) => { if (!v) return ""; const [h, m] = v.split(":"); return `${Number(h)} h ${m}`; };
+let kzPop = null;
+function closePop() { if (kzPop) { kzPop.remove(); kzPop = null; document.removeEventListener("pointerdown", popOutside, true); window.removeEventListener("resize", closePop); } }
+function popOutside(e) { if (kzPop && !kzPop.contains(e.target) && !e.target.closest(".kz-pick")) closePop(); }
+function openPop(anchor, html, wire) {
+  closePop();
+  const p = document.createElement("div");
+  p.className = "kz-pop"; p.innerHTML = html;
+  document.body.appendChild(p); kzPop = p;
+  const r = anchor.getBoundingClientRect(), w = Math.min(320, window.innerWidth - 16);
+  p.style.width = w + "px";
+  p.style.left = Math.max(8, Math.min(r.left, window.innerWidth - w - 8)) + "px";
+  const h = p.offsetHeight, below = window.innerHeight - r.bottom;
+  p.style.top = (below > h + 12 || below > r.top ? r.bottom + 6 : r.top - h - 6) + "px";
+  wire(p);
+  setTimeout(() => { document.addEventListener("pointerdown", popOutside, true); window.addEventListener("resize", closePop); });
+  return p;
+}
+const setVal = (input, v) => { input.value = v; input.dispatchEvent(new Event("input", { bubbles: true })); input.dispatchEvent(new Event("change", { bubbles: true })); };
+
+/* Calendrier */
+function calHtml(y, m, val, min) {
+  const first = new Date(y, m, 1), start = (first.getDay() + 6) % 7, n = new Date(y, m + 1, 0).getDate(), today = todayStr();
+  let cells = "";
+  for (let i = 0; i < start; i++) cells += `<span></span>`;
+  for (let d = 1; d <= n; d++) {
+    const k = ymd(new Date(y, m, d)), off = min && k < min;
+    cells += `<button type="button" data-d="${k}" class="${k === val ? "on" : ""} ${k === today ? "today" : ""}" ${off ? "disabled" : ""}>${d}</button>`;
+  }
+  return `<div class="kz-cal-h"><button type="button" class="kz-nav" data-m="-1" aria-label="Mois précédent">‹</button><b>${MOIS[m]} ${y}</b><button type="button" class="kz-nav" data-m="1" aria-label="Mois suivant">›</button></div>
+    <div class="kz-cal-w"><span>L</span><span>M</span><span>M</span><span>J</span><span>V</span><span>S</span><span>D</span></div><div class="kz-cal">${cells}</div>`;
+}
+function openCal(btn, input) {
+  const base = input.value ? parseYmd(input.value) : input.min && input.min > todayStr() ? parseYmd(input.min) : new Date();
+  let y = base.getFullYear(), m = base.getMonth();
+  const draw = (p) => {
+    p.innerHTML = calHtml(y, m, input.value, input.min) + `<div class="kz-pop-f">${input.required ? "" : `<button type="button" class="linkbtn" data-clear>Effacer</button>`}${!input.min || input.min <= todayStr() ? `<button type="button" class="linkbtn" data-d="${todayStr()}">Aujourd'hui</button>` : ""}</div>`;
+    p.querySelectorAll(".kz-nav").forEach((b) => b.addEventListener("click", () => { m += Number(b.dataset.m); if (m < 0) { m = 11; y--; } if (m > 11) { m = 0; y++; } draw(p); }));
+    p.querySelectorAll("[data-d]").forEach((b) => b.addEventListener("click", () => { setVal(input, b.dataset.d); closePop(); }));
+    p.querySelector("[data-clear]")?.addEventListener("click", () => { setVal(input, ""); closePop(); });
+  };
+  openPop(btn, "", draw);
+}
+/* Heures */
+function openClock(btn, input) {
+  const [ch, cm] = (input.value || "").split(":");
+  let h = ch ?? "", mi = cm ?? "00";
+  const draw = (p) => {
+    const hours = [6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 0, 1, 2, 3, 4, 5];
+    p.innerHTML = `<p class="kz-lbl">Heure</p><div class="kz-hours">${hours.map((x) => { const k = String(x).padStart(2, "0"); return `<button type="button" data-h="${k}" class="${k === h ? "on" : ""}" aria-label="${x} heures">${x}</button>`; }).join("")}</div>
+      <p class="kz-lbl">Minutes</p><div class="kz-mins">${["00", "15", "30", "45"].map((k) => `<button type="button" data-mi="${k}" class="${k === mi ? "on" : ""}">${k}</button>`).join("")}</div>
+      <div class="kz-pop-f">${input.required ? "" : `<button type="button" class="linkbtn" data-clear>Effacer</button>`}<button type="button" class="btn primary small" data-ok ${h === "" ? "disabled" : ""}>OK</button></div>`;
+    p.querySelectorAll("[data-h]").forEach((b) => b.addEventListener("click", () => { h = b.dataset.h; draw(p); }));
+    p.querySelectorAll("[data-mi]").forEach((b) => b.addEventListener("click", () => { mi = b.dataset.mi; if (h !== "") { setVal(input, `${h}:${mi}`); closePop(); } else draw(p); }));
+    p.querySelector("[data-ok]").addEventListener("click", () => { setVal(input, `${h}:${mi}`); closePop(); });
+    p.querySelector("[data-clear]")?.addEventListener("click", () => { setVal(input, ""); closePop(); });
+  };
+  openPop(btn, "", draw);
+}
+/* Remplace les champs date et heure du navigateur par les nôtres */
+function enhanceFields(root = document) {
+  root.querySelectorAll('input[type="date"]:not(.kz-done), input[type="time"]:not(.kz-done)').forEach((input) => {
+    input.classList.add("kz-done");
+    const isDate = input.type === "date";
+    const btn = document.createElement("button");
+    btn.type = "button"; btn.className = "kz-pick " + (isDate ? "kz-date" : "kz-time");
+    const ph = isDate ? "Choisir une date" : "Choisir l'heure";
+    const show = () => { btn.innerHTML = `${svg(isDate ? "cal" : "clock")}<span class="${input.value ? "" : "ph"}">${esc(input.value ? (isDate ? fmtLongDate(input.value) : fmtHM(input.value)) : ph)}</span>`; };
+    show();
+    input.addEventListener("change", show); input.addEventListener("input", show);
+    input.after(btn); input.classList.add("kz-real");
+    btn.addEventListener("click", () => (isDate ? openCal(btn, input) : openClock(btn, input)));
+    const lbl = input.closest("label");
+    if (isDate && lbl && /DLC|limite/i.test(lbl.textContent)) {
+      const q = document.createElement("span");
+      q.className = "kz-quick";
+      q.innerHTML = [[1, "Demain"], [3, "Dans 3 j"], [7, "1 semaine"], [30, "1 mois"]].map(([n, t]) => { const d = new Date(); d.setDate(d.getDate() + n); return `<button type="button" data-q="${ymd(d)}">${t}</button>`; }).join("");
+      q.querySelectorAll("[data-q]").forEach((b) => b.addEventListener("click", (e) => { e.preventDefault(); setVal(input, b.dataset.q); }));
+      btn.after(q);
+    }
+  });
+}
+new MutationObserver(() => { clearTimeout(enhanceFields.t); enhanceFields.t = setTimeout(() => enhanceFields(), 0); }).observe(document.documentElement, { childList: true, subtree: true });
+
+/* Liste de propositions sous un champ texte (tu tapes « marg », ça propose « Margarine ») */
+function combo(input, getItems, onPick) {
+  input.setAttribute("autocomplete", "off");
+  input.removeAttribute("list");
+  let idx = -1, items = [];
+  const draw = () => {
+    const q = normTxt(input.value.trim());
+    const all = getItems();
+    items = (q ? all.filter((x) => normTxt(x.label).split(/[\s'’-]+/).some((w) => w.startsWith(q)) || normTxt(x.label).startsWith(q)).concat(all.filter((x) => !normTxt(x.label).startsWith(q) && normTxt(x.label).includes(q) && !normTxt(x.label).split(/[\s'’-]+/).some((w) => w.startsWith(q)))) : all).slice(0, 8);
+    if (!items.length || (items.length === 1 && normTxt(items[0].label) === q)) return closePop();
+    idx = -1;
+    const p = openPop(input, "", (pp) => {
+      pp.classList.add("kz-list");
+      pp.innerHTML = items.map((x, i) => `<button type="button" data-i="${i}"><span>${esc(x.label)}</span>${x.sub ? `<small>${esc(x.sub)}</small>` : ""}</button>`).join("");
+      pp.querySelectorAll("[data-i]").forEach((b) => b.addEventListener("pointerdown", (e) => { e.preventDefault(); pick(Number(b.dataset.i)); }));
+    });
+    p.style.width = Math.min(input.offsetWidth, window.innerWidth - 16) + "px";
+  };
+  const pick = (i) => { const x = items[i]; if (!x) return; input.value = x.label; closePop(); onPick && onPick(x); input.dispatchEvent(new Event("change", { bubbles: true })); };
+  input.addEventListener("input", draw);
+  input.addEventListener("focus", () => { if (input.value.trim()) draw(); });
+  input.addEventListener("blur", () => setTimeout(() => { if (kzPop?.classList.contains("kz-list")) closePop(); }, 120));
+  input.addEventListener("keydown", (e) => {
+    if (!kzPop?.classList.contains("kz-list")) return;
+    const bs = kzPop.querySelectorAll("[data-i]");
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); idx = (idx + (e.key === "ArrowDown" ? 1 : -1) + bs.length) % bs.length; bs.forEach((b, i) => b.classList.toggle("on", i === idx)); }
+    else if (e.key === "Enter" && idx >= 0) { e.preventDefault(); pick(idx); }
+    else if (e.key === "Escape") { e.stopPropagation(); closePop(); }
+  });
+}
+
+/* Produits courants en restauration : le nom, l'unité et le type de zone */
+const CATALOG = (`Abricot|kg|frais;Agneau (épaule)|kg|frais;Ail|kg|sec;Amandes|kg|sec;Ananas|pièce|frais;Anchois|kg|frais;Aneth|botte|frais;Artichaut|pièce|frais;Asperges vertes|botte|frais;Aubergine|kg|frais;Avocat|pièce|frais;Bacon|kg|frais;Baguette|pièce|sec;Banane|kg|frais;Basilic|botte|frais;Betterave|kg|frais;Beurre doux|kg|frais;Beurre demi-sel|kg|frais;Bière pression|L|bar;Bière bouteille|bouteille|bar;Bœuf haché|kg|frais;Bœuf (entrecôte)|kg|frais;Bœuf (bavette)|kg|frais;Brocoli|kg|frais;Burrata|pièce|frais;Cabillaud|kg|frais;Café en grains|kg|sec;Canard (magret)|kg|frais;Carotte|kg|frais;Céleri|kg|frais;Cèpes|kg|frais;Champignons de Paris|kg|frais;Chapelure|kg|sec;Chocolat noir|kg|sec;Chou-fleur|pièce|frais;Ciboulette|botte|frais;Citron|pièce|frais;Citron vert|pièce|frais;Coca-Cola|bouteille|bar;Comté|kg|frais;Concombre|pièce|frais;Coriandre|botte|frais;Courgette|kg|frais;Crème fraîche épaisse|L|frais;Crème liquide 35 %|L|frais;Crevettes|kg|congel;Dorade|kg|frais;Échalote|kg|sec;Emmental râpé|kg|frais;Endive|kg|frais;Épinards|kg|frais;Estragon|botte|frais;Farine T45|kg|sec;Farine T55|kg|sec;Fenouil|kg|frais;Feta|kg|frais;Fraises|kg|frais;Framboises|kg|frais;Frites surgelées|kg|congel;Fromage blanc|kg|frais;Gélatine|boîte|sec;Gingembre|kg|frais;Glace vanille|L|congel;Gruyère râpé|kg|frais;Haricots verts|kg|frais;Huile d'olive|L|sec;Huile de tournesol|L|sec;Huile de friture|L|sec;Jambon blanc|kg|frais;Jambon cru|kg|frais;Jus d'orange|L|bar;Lait entier|L|frais;Lait demi-écrémé|L|frais;Lardons|kg|frais;Laitue|pièce|frais;Lentilles|kg|sec;Levure|boîte|sec;Limonade|bouteille|bar;Mâche|kg|frais;Maïzena|kg|sec;Mangue|pièce|frais;Margarine|kg|frais;Mascarpone|kg|frais;Mayonnaise|kg|frais;Menthe|botte|frais;Miel|kg|sec;Moules|kg|frais;Moutarde|kg|sec;Mozzarella|kg|frais;Navet|kg|frais;Noix|kg|sec;Œufs|pièce|frais;Oignon|kg|sec;Oignon rouge|kg|sec;Olives|kg|sec;Orange|kg|frais;Pain burger|pièce|sec;Pain de mie|pièce|sec;Parmesan|kg|frais;Pâte feuilletée|pièce|frais;Pâte brisée|pièce|frais;Pâtes (penne)|kg|sec;Pâtes (spaghetti)|kg|sec;Persil|botte|frais;Petits pois|kg|congel;Piment d'Espelette|boîte|sec;Poireau|kg|frais;Poivre noir|kg|sec;Poivron|kg|frais;Pomme|kg|frais;Pommes de terre|kg|sec;Porc (filet mignon)|kg|frais;Potiron|kg|frais;Poulet (filets)|kg|frais;Poulet entier|pièce|frais;Radis|botte|frais;Riz|kg|sec;Riz arborio|kg|sec;Roquefort|kg|frais;Romarin|botte|frais;Roquette|kg|frais;Saint-Marcellin|pièce|frais;Salade|pièce|frais;Saumon|kg|frais;Saumon fumé|kg|frais;Sel fin|kg|sec;Sel de Guérande|kg|sec;Sirop|bouteille|bar;Sucre|kg|sec;Sucre glace|kg|sec;Tomates|kg|frais;Tomates cerises|kg|frais;Tomates concassées|boîte|sec;Thon|kg|frais;Thym|botte|frais;Veau|kg|frais;Vin blanc|bouteille|bar;Vin rouge|bouteille|bar;Vin rosé|bouteille|bar;Vinaigre balsamique|L|sec;Vinaigre de vin|L|sec;Yaourt nature|pièce|frais;Eau minérale|bouteille|bar;Eau gazeuse|bouteille|bar;Cacao|kg|sec;Noix de coco râpée|kg|sec;Vanille (gousse)|pièce|sec;Crème anglaise|L|frais;Glaçons|kg|congel;Gnocchis|kg|frais;Ravioles|kg|frais;Chorizo|kg|frais;Merguez|kg|frais;Saucisse|kg|frais;Steak haché|pièce|congel;Calamars|kg|congel;Gambas|kg|congel;Pistaches|kg|sec;Raisins secs|kg|sec;Câpres|kg|sec;Cornichons|kg|sec;Ketchup|kg|sec;Sauce soja|L|sec;Pesto|kg|frais;Chèvre (bûche)|pièce|frais;Camembert|pièce|frais;Reblochon|pièce|frais;Ricotta|kg|frais`).split(";").map((s) => { const [name, unit, zone] = s.split("|"); return { label: name, unit, zone }; });
+const ZONE_SUB = { frais: "frigo", sec: "réserve", congel: "congélateur", bar: "bar" };
+/* Devine l'unité d'après le nom, si on n'a rien choisi */
+function guessUnit(name) {
+  const n = normTxt(name);
+  const hit = CATALOG.find((c) => normTxt(c.label) === n);
+  if (hit) return hit.unit;
+  if (/\b(lait|creme|huile|jus|vinaigre|sirop|biere pression|bouillon|fond)\b/.test(n)) return "L";
+  if (/\b(vin|biere|soda|coca|eau|bouteille|champagne)\b/.test(n)) return "bouteille";
+  if (/\b(oeufs?|œufs?|citrons?|avocats?|pains?|burger|yaourts?|pieces?)\b/.test(n)) return "pièce";
+  if (/\b(persil|basilic|menthe|thym|ciboulette|coriandre|aneth|estragon|romarin|radis)\b/.test(n)) return "botte";
+  if (/\b(boite|conserve|epices?)\b/.test(n)) return "boîte";
+  return null;
+}
+function zoneFor(kind) {
+  const re = { frais: /frigo|chambre froide|frais|froid(?!.*neg)/i, congel: /cong|surgel|n[ée]gati/i, sec: /r[ée]serve|sec|[ée]picerie|placard/i, bar: /bar|boisson|cave/i }[kind];
+  return re ? stock.zones.find((z) => re.test(z.name))?.id || "" : "";
+}
+/* Champ avec l'unité au bout (« 2 | kg ») */
+const unitInput = (id, unit, attrs = "") => `<span class="kz-u"><input id="${id}" inputmode="decimal" ${attrs}><b data-u-for="${id}">${esc(unit)}</b></span>`;
+
+/* Lire un code-barres dans un formulaire, sans le quitter */
+function scanInto(box, input, after) {
+  const holder = document.createElement("div");
+  holder.className = "kz-scan";
+  holder.innerHTML = `<div id="kz-scan-r" class="qr-box"><p class="hint">Ouverture de l'appareil photo…</p></div><button type="button" class="btn ghost small">Arrêter</button>`;
+  (after || input.closest("label")).after(holder);
+  let scanner = null, done = false;
+  const stop = () => { done = true; if (scanner) scanner.stop().catch(() => {}); holder.remove(); };
+  holder.querySelector("button").addEventListener("click", stop);
+  loadScanner().then(() => {
+    if (done) return;
+    const F = window.Html5QrcodeSupportedFormats;
+    scanner = new window.Html5Qrcode("kz-scan-r", { formatsToSupport: [F.EAN_13, F.EAN_8, F.UPC_A, F.UPC_E, F.CODE_128], verbose: false });
+    return scanner.start({ facingMode: "environment" }, { fps: 10, qrbox: { width: 240, height: 120 } }, (txt) => { setVal(input, String(txt).replace(/\D/g, "")); toast("Code-barres lu"); stop(); }, () => {});
+  }).catch((e) => { holder.querySelector("#kz-scan-r").innerHTML = `<p class="error">${esc(/Permission|NotAllowed/i.test(String(e)) ? "L'appareil photo est bloqué. Autorise-le dans les réglages du navigateur." : "Pas d'appareil photo disponible.")}</p>`; });
+  return stop;
+}
+
 /* ---------- Formules et paiement ---------- */
 const PLANS = {
   essentiel: { name: "Essentiel", mois: 19, an: 190, text: "Stock, commandes, fiches techniques, planning et accueil, pour toute l'équipe." },
@@ -1016,24 +1181,36 @@ function productForm(el, p = null, prefill = {}) {
         <label class="field">Unité<select id="pf-unit">${UNITS.map((u) => `<option ${(v.unit || "kg") === u ? "selected" : ""}>${u}</option>`).join("")}</select></label>
       </div>
       <div class="row2">
-        <label class="field">Seuil d'alerte<input id="pf-min" inputmode="decimal" value="${v.min_qty != null && Number(v.min_qty) > 0 ? esc(fmtQty(v.min_qty)) : ""}" placeholder="2"><span class="hint">Alerte quand il en reste moins</span></label>
-        <label class="field">Stock idéal<input id="pf-ideal" inputmode="decimal" value="${v.ideal_qty != null && Number(v.ideal_qty) > 0 ? esc(fmtQty(v.ideal_qty)) : ""}" placeholder="10"><span class="hint">Kuizo commande pour y remonter</span></label>
+        <label class="field">Seuil d'alerte${unitInput("pf-min", v.unit || "kg", `value="${v.min_qty != null && Number(v.min_qty) > 0 ? esc(fmtQty(v.min_qty)) : ""}" placeholder="2"`)}<span class="hint">Alerte quand il en reste moins</span></label>
+        <label class="field">Stock idéal${unitInput("pf-ideal", v.unit || "kg", `value="${v.ideal_qty != null && Number(v.ideal_qty) > 0 ? esc(fmtQty(v.ideal_qty)) : ""}" placeholder="10"`)}<span class="hint">Kuizo commande pour y remonter</span></label>
       </div>
       <div class="row2">
         <label class="field">Fournisseur principal<select id="pf-supsel"><option value="">Aucun</option>${ord.suppliers.slice().sort(byName).map((x) => `<option value="${esc(x.id)}" ${x.id === supId ? "selected" : ""}>${esc(x.name)}</option>`).join("")}<option value="__new" ${!supId && v.supplier ? "selected" : ""}>+ Nouveau fournisseur…</option></select></label>
-        <label class="field">Prix d'achat (€ par unité)<input id="pf-price" inputmode="decimal" value="${v.price != null ? esc(String(v.price).replace(".", ",")) : ""}" placeholder="4,50"></label>
+        <label class="field">Prix d'achat${unitInput("pf-price", "€ / " + (v.unit || "kg"), `value="${v.price != null ? esc(String(v.price).replace(".", ",")) : ""}" placeholder="4,50"`)}</label>
       </div>
-      <label class="field" id="pf-new-w" ${!supId && v.supplier ? "" : "hidden"}>Nom du nouveau fournisseur<input id="pf-new" maxlength="80" list="sup-sugg" autocomplete="off" value="${esc(!supId && v.supplier ? v.supplier : "")}" placeholder="Metro, primeur du marché…"></label>${supplierDatalist()}
-      <label class="field">Code-barres<input id="pf-bar" inputmode="numeric" maxlength="14" value="${esc(v.barcode || "")}" placeholder="Facultatif"></label>
+      <label class="field" id="pf-new-w" ${!supId && v.supplier ? "" : "hidden"}>Nom du nouveau fournisseur<input id="pf-new" maxlength="80" value="${esc(!supId && v.supplier ? v.supplier : "")}" placeholder="Metro, primeur du marché…"></label>
+      <label class="field">Code-barres<span class="kz-bar"><input id="pf-bar" inputmode="numeric" maxlength="14" value="${esc(v.barcode || "")}" placeholder="Facultatif"><button type="button" class="kz-icon" id="pf-scan" aria-label="Lire le code-barres avec l'appareil photo">${svg("cam")}</button></span></label>
       ${p ? "" : `<div class="row2">
-        <label class="field">Quantité en stock<input id="pf-qty" inputmode="decimal" placeholder="0"></label>
-        <label class="field">Date limite (DLC)<input id="pf-dlc" type="date"></label>
+        <label class="field">Quantité en stock${unitInput("pf-qty", v.unit || "kg", 'placeholder="0"')}</label>
+        <label class="field">Date limite (DLC)<input id="pf-dlc" type="date" min="${todayStr()}"></label>
       </div>`}
       <p id="pf-msg"></p>
       <div class="btns"><button class="btn primary">${p ? "Enregistrer" : "Ajouter"}</button>${p ? `<button type="button" class="btn danger" id="pf-del">Supprimer le produit</button>` : ""}</div>
     </form>`, (box, close) => {
     const selSup = box.querySelector("#pf-supsel");
     selSup.addEventListener("change", () => { box.querySelector("#pf-new-w").hidden = selSup.value !== "__new"; if (selSup.value === "__new") box.querySelector("#pf-new").focus(); });
+    const unitSel = box.querySelector("#pf-unit"), nameIn = box.querySelector("#pf-name"), zoneSel = box.querySelector("#pf-zone");
+    let unitTouched = !!p;
+    const syncUnit = () => box.querySelectorAll("[data-u-for]").forEach((b) => { b.textContent = (b.dataset.uFor === "pf-price" ? "€ / " : "") + unitSel.value; });
+    unitSel.addEventListener("change", () => { unitTouched = true; syncUnit(); });
+    combo(nameIn, () => CATALOG.filter((c) => !stock.products.some((x) => normTxt(x.name) === normTxt(c.label))).map((c) => ({ ...c, sub: `${c.unit} · ${ZONE_SUB[c.zone]}` })), (c) => {
+      if (!unitTouched) { unitSel.value = c.unit; syncUnit(); }
+      if (!zoneSel.value) zoneSel.value = zoneFor(c.zone);
+    });
+    nameIn.addEventListener("change", () => { if (unitTouched) return; const u = guessUnit(nameIn.value); if (u) { unitSel.value = u; syncUnit(); } });
+    combo(box.querySelector("#pf-new"), () => KNOWN_SUPPLIERS.filter(([n]) => !ord.suppliers.some((x) => normTxt(x.name) === normTxt(n))).map(([n, t]) => ({ label: n, sub: t })));
+    let stopScan = null;
+    box.querySelector("#pf-scan").addEventListener("click", () => { if (stopScan) { stopScan(); stopScan = null; return; } stopScan = scanInto(box, box.querySelector("#pf-bar")); });
     box.querySelector("#pf").addEventListener("submit", async (e) => {
       e.preventDefault();
       const msg = box.querySelector("#pf-msg");
@@ -1092,7 +1269,7 @@ function productForm(el, p = null, prefill = {}) {
 function inForm(el, p) {
   sheet(`<h2>Entrée : ${esc(p.name)}</h2><p class="hint" style="margin:0">Une livraison ou des courses. En stock : ${esc(fmtQty(p.total))} ${esc(p.unit)}.</p>
     <form class="stack" id="if"><div class="row2">
-      <label class="field">Quantité reçue (${esc(p.unit)})<input id="if-q" inputmode="decimal" required placeholder="0"></label>
+      <label class="field">Quantité reçue${unitInput("if-q", p.unit, 'required placeholder="0"')}</label>
       <label class="field">Date limite (DLC)<input id="if-d" type="date" min="${todayStr()}"></label></div>
       <p id="if-msg"></p><button class="btn primary">Ajouter au stock</button></form>`, (box, close) => {
     box.querySelector("#if").addEventListener("submit", async (e) => {
@@ -1110,13 +1287,21 @@ function useForm(el, p) {
   sheet(`<h2>${esc(p.name)}</h2><p class="hint" style="margin:0">En stock : ${esc(fmtQty(p.total))} ${esc(p.unit)}. Kuizo retire d'abord ce qui périme le plus tôt.</p>
     <form class="stack" id="uf">
       <div class="seg" role="radiogroup"><label><input type="radio" name="uk" value="sortie" checked><span>J'ai utilisé</span></label><label><input type="radio" name="uk" value="perte"><span>C'est jeté</span></label></div>
-      <label class="field">Quantité (${esc(p.unit)})<input id="uf-q" inputmode="decimal" required placeholder="0"></label>
+      <label class="field" id="uf-qw">Quantité utilisée${unitInput("uf-q", p.unit, 'placeholder="0"')}</label>
       ${p.total > 0 ? `<button type="button" class="linkbtn" id="uf-all">Tout le stock (${esc(fmtQty(p.total))} ${esc(p.unit)})</button>` : ""}
-      <p id="uf-msg"></p><button class="btn primary">Valider</button></form>`, (box, close) => {
+      <p class="o-under-msg" id="uf-throw" hidden>Tout le stock de ${esc(p.name)} part à la poubelle : ${esc(fmtQty(p.total))} ${esc(p.unit)}.</p>
+      <p id="uf-msg"></p><button class="btn primary" id="uf-ok">Valider</button></form>`, (box, close) => {
     box.querySelector("#uf-all")?.addEventListener("click", () => { box.querySelector("#uf-q").value = fmtQty(p.total).replace(/\s/g, ""); });
+    box.querySelectorAll("input[name=uk]").forEach((r) => r.addEventListener("change", () => {
+      const thr = box.querySelector("input[name=uk]:checked").value === "perte";
+      box.querySelector("#uf-qw").hidden = thr; box.querySelector("#uf-throw").hidden = !thr;
+      if (box.querySelector("#uf-all")) box.querySelector("#uf-all").hidden = thr;
+      box.querySelector("#uf-ok").textContent = thr ? "Tout jeter" : "Valider";
+      box.querySelector("#uf-ok").classList.toggle("danger", thr); box.querySelector("#uf-ok").classList.toggle("primary", !thr);
+    }));
     box.querySelector("#uf").addEventListener("submit", async (e) => {
       e.preventDefault();
-      const m = box.querySelector("#uf-msg"), q = num(box.querySelector("#uf-q").value);
+      const m = box.querySelector("#uf-msg"), q = box.querySelector("input[name=uk]:checked").value === "perte" ? p.total : num(box.querySelector("#uf-q").value);
       if (!(q > 0)) { m.className = "error"; m.textContent = "Indique une quantité supérieure à 0."; return; }
       if (q > p.total + 1e-9) { m.className = "error"; m.textContent = `Il n'en reste que ${fmtQty(p.total)} ${p.unit}. Fais un inventaire si le stock est faux.`; return; }
       const kind = box.querySelector("input[name=uk]:checked").value;
@@ -1132,13 +1317,14 @@ async function productDetail(el, p) {
   sheet(`<div class="pd-head">${p.image_url ? `<img src="${esc(p.image_url)}" alt="">` : ""}<div><h2>${esc(p.name)}</h2><p class="hint" style="margin:0">${esc([stock.zones.find((z) => z.id === p.zone_id)?.name, p.supplier, p.price != null ? fmtPrice(p.price) + " / " + p.unit : null].filter(Boolean).join(" · "))}</p></div></div>
     <div class="pd-big"><b>${esc(fmtQty(p.total))}</b> ${esc(p.unit)} ${statusTag(p)}</div>
     <div class="btns"><button class="btn primary small" id="pd-in">+ Entrée</button><button class="btn ghost small" id="pd-use">J'ai utilisé</button><button class="btn ghost small" id="pd-edit">Modifier</button></div>
-    ${productSuppliers(p).length ? `<h3>Fournisseurs</h3><ul class="pd-lots">${productSuppliers(p).map((x) => `<li><span>${esc(x.name)}${p.supplier_id === x.id ? ' <span class="tag ok">principal</span>' : ""}</span><span>${linkPrice(p, x.id) != null ? esc(fmtPrice(linkPrice(p, x.id))) + " / " + esc(p.unit) : "Prix non renseigné"}</span></li>`).join("")}</ul>` : ""}
+    ${productSuppliers(p).length ? `<h3>Fournisseurs</h3><ul class="pd-lots">${productSuppliers(p).map((x) => `<li><span><button class="linkbtn" data-sup="${esc(x.id)}">${esc(x.name)}</button>${p.supplier_id === x.id ? ' <span class="tag ok">principal</span>' : ""}</span><span>${linkPrice(p, x.id) != null ? esc(fmtPrice(linkPrice(p, x.id))) + " / " + esc(p.unit) : "Prix non renseigné"}</span></li>`).join("")}</ul>` : ""}
     <h3>Lots en stock</h3>
     ${p.lots.length ? `<ul class="pd-lots">${p.lots.map((l) => `<li><span>${esc(fmtQty(l.qty))} ${esc(p.unit)}</span><span>${l.dlc ? `DLC ${esc(fmtDate(l.dlc))}` : "Sans date"}</span><button class="btn danger small" data-lot="${esc(l.id)}">Jeter</button></li>`).join("")}</ul>` : `<p class="hint">Plus rien en stock.</p>`}
     <h3>Historique</h3><ul class="pd-hist" id="pd-hist"><li class="hint">Chargement…</li></ul>`, (box, close) => {
     box.querySelector("#pd-in").addEventListener("click", () => { close(); inForm(el, p); });
     box.querySelector("#pd-use").addEventListener("click", () => { close(); useForm(el, p); });
     box.querySelector("#pd-edit").addEventListener("click", () => { close(); productForm(el, p); });
+    box.querySelectorAll("[data-sup]").forEach((b) => b.addEventListener("click", () => { close(); supplierDetail(el, supplierOf(b.dataset.sup)); }));
     box.querySelectorAll("[data-lot]").forEach((b) => b.addEventListener("click", async () => {
       if (b.dataset.ok !== "1") { b.dataset.ok = "1"; b.textContent = "Confirmer"; return; }
       const { error } = await sb.rpc("lot_discard", { p_lot: b.dataset.lot });
@@ -1650,7 +1836,8 @@ function supplierForm(el, s = null, typed = "") {
   const days = s?.delivery_days || [];
   sheet(`<h2>${s ? "Modifier le fournisseur" : "Nouveau fournisseur"}</h2>
     <form class="stack" id="sf">
-      <label class="field">Nom<input id="sf-name" maxlength="80" required list="sup-sugg" autocomplete="off" value="${esc(s?.name || typed)}" placeholder="Tape un nom : Metro, Transgourmet, ton boucher…"><span class="hint">Les grands fournisseurs s'affichent quand tu tapes. Tu peux aussi écrire n'importe quel autre (ton primeur, ton boucher…).</span></label>${supplierDatalist()}
+      <label class="field">Nom<input id="sf-name" maxlength="80" required value="${esc(s?.name || typed)}" placeholder="Tape un nom : Metro, Transgourmet, ton boucher…"><span class="hint">Les grands fournisseurs s'affichent quand tu tapes. Tu peux aussi écrire n'importe quel autre.</span></label>
+      <label class="field">Ton contact chez eux<input id="sf-contact" maxlength="80" value="${esc(s?.contact_name || "")}" placeholder="Prénom du commercial, facultatif"></label>
       <div class="row2">
         <label class="field">Téléphone<input id="sf-phone" type="tel" maxlength="20" value="${esc(s?.phone || "")}" placeholder="06 12 34 56 78"><span class="hint">Pour WhatsApp et SMS</span></label>
         <label class="field">E-mail<input id="sf-email" type="email" maxlength="120" value="${esc(s?.email || "")}" placeholder="commandes@…"></label>
@@ -1660,10 +1847,12 @@ function supplierForm(el, s = null, typed = "") {
         <label class="field">Commander avant<input id="sf-time" type="time" value="${esc((s?.cutoff_time || "").slice(0, 5))}"></label>
         <label class="field">Quel jour<select id="sf-before">${[0, 1, 2, 3].map((n) => `<option value="${n}" ${(s?.cutoff_days_before ?? 1) === n ? "selected" : ""}>${n === 0 ? "Le jour de la livraison" : n === 1 ? "La veille" : n + " jours avant"}</option>`).join("")}</select></label>
       </div>
-      <label class="field">Minimum de commande (€)<input id="sf-min" inputmode="decimal" value="${s?.min_order != null ? esc(String(s.min_order).replace(".", ",")) : ""}" placeholder="Facultatif"></label>
+      <label class="field">Minimum de commande${unitInput("sf-min", "€", `value="${s?.min_order != null ? esc(String(s.min_order).replace(".", ",")) : ""}" placeholder="Facultatif"`)}</label>
+      <label class="field">Notes<textarea id="sf-notes" rows="2" maxlength="1000" placeholder="Code client, conditions, remise…">${esc(s?.notes || "")}</textarea></label>
       <p id="sf-msg"></p>
       <div class="btns"><button class="btn primary">${s ? "Enregistrer" : "Ajouter"}</button>${s ? `<button type="button" class="btn danger" id="sf-del">Supprimer</button>` : ""}</div>
     </form>`, (box, close) => {
+    combo(box.querySelector("#sf-name"), () => KNOWN_SUPPLIERS.filter(([n]) => !ord.suppliers.some((x) => normTxt(x.name) === normTxt(n))).map(([n, t]) => ({ label: n, sub: t })));
     box.querySelector("#sf").addEventListener("submit", async (e) => {
       e.preventDefault();
       const msg = box.querySelector("#sf-msg"), err = (t) => { msg.className = "error"; msg.textContent = t; };
@@ -1675,7 +1864,9 @@ function supplierForm(el, s = null, typed = "") {
         delivery_days: [...box.querySelectorAll(".days input:checked")].map((i) => Number(i.value)),
         cutoff_time: box.querySelector("#sf-time").value || null,
         cutoff_days_before: Number(box.querySelector("#sf-before").value),
-        min_order: minv ? num(minv) : null
+        min_order: minv ? num(minv) : null,
+        contact_name: box.querySelector("#sf-contact").value.trim() || null,
+        notes: box.querySelector("#sf-notes").value.trim() || null
       };
       if (!row.name) return err("Indique le nom du fournisseur.");
       if (row.phone && !/^\+?[0-9 .-]{6,20}$/.test(row.phone)) return err("Le téléphone n'est pas valide.");
@@ -1700,11 +1891,23 @@ function supplierDetail(el, s) {
   const links = ord.links.filter((l) => l.supplier_id === s.id).map((l) => ({ ...l, p: prod(l.product_id) })).filter((l) => l.p).sort((a, b) => a.p.name.localeCompare(b.p.name));
   const free = stock.products.filter((p) => !links.some((l) => l.product_id === p.id));
   const tel = s.phone ? s.phone.replace(/[^\d+]/g, "") : "";
-  sheet(`<h2>${esc(s.name)}</h2>
-    <p class="hint" style="margin:0">${esc(scheduleText(s) || "Jours de livraison non renseignés")}${s.min_order ? ` · minimum ${esc(fmtPrice(s.min_order))}` : ""}</p>
+  const wa = tel ? tel.replace(/^0/, "33").replace(/^\+/, "") : "";
+  const month = todayStr().slice(0, 7), past = ord.orders.filter((o) => o.supplier_id === s.id).sort((a, b) => String(b.received_at || b.sent_at || b.created_at).localeCompare(String(a.received_at || a.sent_at || a.created_at)));
+  const spent = past.filter((o) => o.status === "recue" && String(o.received_at || "").slice(0, 7) === month).reduce((t, o) => t + Number(o.total || 0), 0);
+  sheet(`<div class="sd-head"><span class="sd-av">${esc(s.name.charAt(0).toUpperCase())}</span><div><h2>${esc(s.name)}</h2><p class="hint" style="margin:0">${s.contact_name ? `Contact : ${esc(s.contact_name)}` : "Fiche fournisseur"}</p></div></div>
+    <div class="sd-acts">${tel ? `<a class="sd-act" href="tel:${esc(tel)}">${svg("phone")}<span>Appeler</span></a><a class="sd-act" href="https://wa.me/${esc(wa)}" target="_blank" rel="noopener">${svg("chat")}<span>WhatsApp</span></a><a class="sd-act" href="sms:${esc(tel)}">${svg("sms")}<span>SMS</span></a>` : ""}${s.email ? `<a class="sd-act" href="mailto:${esc(s.email)}">${svg("mail")}<span>E-mail</span></a>` : ""}<button class="sd-act" id="sd-edit">${svg("edit")}<span>Modifier</span></button></div>
+    <ul class="sd-info">
+      <li><span>Téléphone</span><b>${esc(s.phone || "—")}</b></li>
+      <li><span>E-mail</span><b>${esc(s.email || "—")}</b></li>
+      <li><span>Livraison</span><b>${esc(scheduleText(s) || "Jours non renseignés")}</b></li>
+      ${s.min_order ? `<li><span>Minimum</span><b>${esc(fmtPrice(s.min_order))}</b></li>` : ""}
+      <li><span>Dépensé ce mois</span><b>${esc(fmtPrice(spent))}</b></li>
+    </ul>
     ${nextDelivery(s) ? `<p style="margin:0">${deliveryHtml(s)}</p>` : ""}
-    <div class="btns">${tel ? `<a class="btn ghost small" href="tel:${esc(tel)}">Appeler</a>` : ""}${s.email ? `<a class="btn ghost small" href="mailto:${esc(s.email)}">E-mail</a>` : ""}<button class="btn ghost small" id="sd-edit">Modifier</button><button class="btn primary small" id="sd-order">Commander</button></div>
-    <h3>Produits et prix</h3>
+    ${s.notes ? `<p class="sd-notes">${esc(s.notes)}</p>` : ""}
+    <button class="btn primary" id="sd-order">Commander chez ${esc(s.name)}</button>
+    ${past.length ? `<h3>Dernières commandes</h3><ul class="pd-lots">${past.slice(0, 4).map((o) => `<li><span>${esc(new Date(o.received_at || o.sent_at || o.created_at).toLocaleDateString("fr-FR", { day: "numeric", month: "short" }))}</span><span class="tag ${STATUS[o.status][1]}">${STATUS[o.status][0]}</span><b>${esc(fmtPrice(orderTotal(o)))}</b></li>`).join("")}</ul>` : ""}
+    <h3>Produits et prix payés</h3>
     ${links.length ? `<ul class="sp-prods">${links.map((l) => `<li data-p="${esc(l.product_id)}"><span><strong>${esc(l.p.name)}</strong>${l.p.supplier_id === s.id ? ' <span class="tag ok">principal</span>' : ""}</span><span class="sp-price"><input inputmode="decimal" value="${l.price != null ? esc(String(l.price).replace(".", ",")) : ""}" placeholder="Prix" aria-label="Prix de ${esc(l.p.name)}"><span>€ / ${esc(l.p.unit)}</span></span><button class="o-del" aria-label="Retirer ${esc(l.p.name)}">×</button></li>`).join("")}</ul>` : `<p class="hint">Aucun produit lié. Ajoute ceux que tu achètes chez ${esc(s.name)}.</p>`}
     ${free.length ? `<form class="o-addp" id="sd-add"><select id="sd-add-p" aria-label="Produit"><option value="">+ Lier un produit…</option>${free.map((p) => `<option value="${esc(p.id)}">${esc(p.name)} (${esc(p.unit)})</option>`).join("")}</select><input id="sd-add-pr" inputmode="decimal" placeholder="Prix €" aria-label="Prix"><button class="btn ghost small">Lier</button></form>` : ""}`, (box, close) => {
     box.querySelector("#sd-edit").addEventListener("click", () => { close(); supplierForm(el, s); });
@@ -2231,15 +2434,26 @@ function shiftForm(el, uid, day, s = null) {
   sheet(`<h2>${s ? "Changer le service" : "Ajouter un service"}</h2><p class="hint" style="margin:0">${esc(m?.display_name || "")} · ${esc(d.toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" }))}</p>
     ${lv ? `<p class="o-under-msg">${esc(m.display_name)} est en congé ce jour-là.</p>` : ""}${ind.length ? `<p class="o-under-msg">${esc(m.display_name)} n'est pas dispo ${esc(ind.map((a) => PARTS[a.part]).join(" ni "))} le ${DOW_LONG[isoDow(d) - 1]}.</p>` : ""}
     ${!s && pl.d.templates.length ? `<div class="pl-tpls">${pl.d.templates.map((t) => `<button class="btn ghost" data-tp="${esc(t.id)}"><b>${esc(t.name)}</b> ${esc(hLabel(t.start_time))}–${esc(hLabel(t.end_time))}</button>`).join("")}</div><p class="hint" style="margin:0">ou choisis les heures :</p>` : ""}
+    ${s ? "" : `<div class="stack sf2-who"><p class="kz-lbl">Qui travaille ?</p>
+      <div class="sf2-quick"><button type="button" class="btn ghost small" data-grp="cuisine">Toute la cuisine</button><button type="button" class="btn ghost small" data-grp="salle">Toute la salle</button><button type="button" class="btn ghost small" data-grp="all">Tout le monde</button></div>
+      <div class="sf2-chips">${pl.d.members.map((x) => { const off = onLeave(x.user_id, day); return `<label class="chip ${off ? "off" : ""}"><input type="checkbox" value="${esc(x.user_id)}" data-role="${esc(x.role)}" ${x.user_id === uid ? "checked" : ""} ${off ? "disabled" : ""}><span>${esc(x.display_name)}<small>${esc(off ? "en congé" : posteOf(x))}</small></span></label>`; }).join("")}</div></div>`}
     <form class="stack" id="sf2">
       <div class="row2"><label class="field">Début<input id="sf2-a" type="time" required value="${s ? s.start_time.slice(0, 5) : ""}"></label><label class="field">Fin<input id="sf2-b" type="time" required value="${s ? s.end_time.slice(0, 5) : ""}"></label></div>
       <label class="field">Nom du service (facultatif)<input id="sf2-l" maxlength="30" value="${esc(s?.label || "")}" placeholder="Midi, soir, coupure…"></label>
       <div class="btns"><button class="btn primary">${s ? "Enregistrer" : "Ajouter"}</button>${s ? `<button type="button" class="btn danger" id="sf2-del">Supprimer</button>` : ""}</div>
     </form>`, (box, close) => {
+    box.querySelectorAll("[data-grp]").forEach((b) => b.addEventListener("click", () => {
+      const g = b.dataset.grp, cbs = [...box.querySelectorAll(".sf2-chips input:not(:disabled)")];
+      const target = cbs.filter((c) => g === "all" || c.dataset.role === g);
+      const allOn = target.every((c) => c.checked);
+      target.forEach((c) => { c.checked = !allOn; });
+    }));
     const save = async (row) => {
-      const r = s ? await sb.from("shifts").update(row).eq("id", s.id) : await sb.from("shifts").insert({ ...row, restaurant_id: state.rid, user_id: uid, day });
+      const who = s ? [] : [...box.querySelectorAll(".sf2-chips input:checked")].map((c) => c.value);
+      if (!s && !who.length) return toast("Choisis au moins une personne");
+      const r = s ? await sb.from("shifts").update(row).eq("id", s.id) : await sb.from("shifts").insert(who.map((u) => ({ ...row, restaurant_id: state.rid, user_id: u, day })));
       if (r.error) return toast(frError(r.error));
-      close(); toast(s ? "Service changé" : "Service ajouté"); reloadPlanning(el);
+      close(); toast(s ? "Service changé" : who.length > 1 ? `${who.length} services ajoutés` : "Service ajouté"); reloadPlanning(el);
     };
     box.querySelectorAll("[data-tp]").forEach((b) => b.addEventListener("click", () => { const t = pl.d.templates.find((x) => x.id === b.dataset.tp); save({ start_time: t.start_time, end_time: t.end_time, label: t.name }); }));
     box.querySelector("#sf2").addEventListener("submit", (e) => {
@@ -2447,10 +2661,14 @@ async function invoiceFlow(onDone) {
   try { await loadOrders(); } catch (e) { return toast(frError(e)); }
   sheet(`<h2>Lire une facture</h2>
     <p class="hint" style="margin:0">Prends la facture en photo, bien à plat et en entier, ou choisis un PDF. Kuizo lit les produits, les quantités et les prix. Tu vérifies tout avant de valider.</p>
-    <label class="btn primary iv-pick">${svg("cam")}Prendre la photo<input type="file" id="iv-file" accept="image/*,application/pdf" hidden></label>
+    <div class="iv-pick iv-choices">
+      <label class="iv-choice">${svg("cam")}<b>Prendre une photo</b><small>Avec l'appareil photo</small><input type="file" class="iv-file" accept="image/*" capture="environment" hidden></label>
+      <label class="iv-choice">${svg("box")}<b>Choisir une photo</b><small>Dans tes photos</small><input type="file" class="iv-file" accept="image/*" hidden></label>
+      <label class="iv-choice">${svg("book")}<b>Choisir un fichier</b><small>PDF reçu par e-mail</small><input type="file" class="iv-file" accept="application/pdf,image/*" hidden></label>
+    </div>
     <div class="iv-wait" hidden><span class="iv-spin" aria-hidden="true"></span><span>Kuizo lit ta facture… ça prend 10 à 30 secondes.</span></div>`, (box, close) => {
     const pick = box.querySelector(".iv-pick"), wait = box.querySelector(".iv-wait");
-    box.querySelector("#iv-file").addEventListener("change", async (e) => {
+    box.querySelectorAll(".iv-file").forEach((inp) => inp.addEventListener("change", async (e) => {
       const f = e.target.files[0]; e.target.value = "";
       if (!f) return;
       pick.hidden = true; wait.hidden = false;
@@ -2464,7 +2682,7 @@ async function invoiceFlow(onDone) {
         toast(err.message || "Erreur de l'IA");
         pick.hidden = false; wait.hidden = true;
       }
-    });
+    }));
   });
 }
 
@@ -2595,85 +2813,145 @@ function homeOrders() {
 
 /* ---------- Page de présentation (avant connexion) ---------- */
 function renderLanding() {
-  const feats = [
-    ["box", "Stock et dates de péremption", "Ajoute tes produits à la main ou en scannant le code-barres. Kuizo te prévient avant qu'un produit manque ou périme."],
-    ["truck", "Commandes aux fournisseurs", "Kuizo prépare la commande de chaque fournisseur avec ce qu'il faut racheter. Le chef valide, la commande part par e-mail."],
-    ["book", "Coût de chaque plat", "Entre tes recettes : Kuizo calcule le coût par portion et ta marge, et te prévient quand un prix d'achat la fait baisser."],
-    ["cal", "Planning de l'équipe", "Fais le planning de la semaine, vois les dispos de chacun, laisse l'équipe échanger ses services et pointer."]
-  ];
-  const who = ["Bistrots et brasseries", "Restaurants indépendants", "Restaurants gastronomiques", "Food trucks et snacks"];
+  const ck = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l5 5 9-10"/></svg>`;
   const stock = [["Crème liquide 35 %", "2 L", "Périme demain", "warn"], ["Tomates anciennes", "4 kg", "OK", "ok"], ["Farine T55", "1,5 kg", "Sous le seuil", "bad"], ["Beurre doux", "3 kg", "OK", "ok"], ["Saint-Marcellin", "6 pièces", "Périme dans 2 j", "warn"]];
+  const pains = [
+    ["Des produits jetés", "La crème oubliée au fond de la chambre froide.", "Kuizo te prévient 2 jours avant qu'un produit périme, et te propose un plat pour l'utiliser."],
+    ["La commande oubliée", "Le fournisseur passe demain, personne n'a commandé.", "Kuizo prépare la commande de chaque fournisseur avec ce qu'il manque. Un clic pour l'envoyer."],
+    ["Le planning sur papier", "Photo du planning dans le groupe WhatsApp, changements de dernière minute.", "Chacun voit son planning sur son téléphone, donne un service à un collègue, et pointe en un bouton."]
+  ];
+  const faq = [
+    ["Est-ce que l'essai est vraiment gratuit ?", "Oui. 14 jours avec toutes les fonctions, même l'IA, sans carte bancaire. À la fin, tu choisis une formule ou tu arrêtes : rien n'est prélevé tout seul."],
+    ["Il faut installer quelque chose ?", "Non. Kuizo marche dans le navigateur, sur téléphone, tablette et ordinateur. Tu ouvres le site et c'est parti."],
+    ["Toute mon équipe peut l'utiliser ?", "Oui, le prix est par restaurant, quel que soit le nombre de personnes. Chacun a son compte et ne voit que ce qui le concerne : patron, cuisine ou salle."],
+    ["Et si j'ai plusieurs restaurants ?", "Tu crées un restaurant par établissement et tu passes de l'un à l'autre en un clic. Chaque restaurant a sa formule."],
+    ["Mes données sont en sécurité ?", "Chaque restaurant ne voit que ses propres données, et elles ne sont jamais revendues. Tu peux demander une copie ou la suppression quand tu veux."],
+    ["Je peux arrêter quand je veux ?", "Oui, sans engagement. Tu arrêtes depuis les réglages, et Kuizo reste ouvert jusqu'à la fin de la période déjà payée."]
+  ];
+  const incl = ["Stock et dates de péremption", "Scan des codes-barres", "Commandes aux fournisseurs", "Fiches techniques et coût des plats", "Planning, congés et pointage", "Toute l'équipe, sans supplément"];
   $app.innerHTML = `<div class="land">
     <header class="l-nav">
       <a class="brand" href="#"><div class="logo-mark">K</div>Kuizo</a>
-      <nav><a href="#fonctions">Fonctions</a><a href="#comment">Comment ça marche</a><a href="#tarifs">Tarifs</a></nav>
-      <div class="l-nav-btns"><a class="btn ghost small" href="#connexion">Se connecter</a><a class="btn primary small" href="#inscription">Créer mon compte</a></div>
+      <nav><a href="#fonctions">Fonctions</a><a href="#ia">L'IA</a><a href="#tarifs">Tarifs</a><a href="#questions">Questions</a></nav>
+      <div class="l-nav-btns"><a class="btn ghost small" href="#connexion">Se connecter</a><a class="btn primary small" href="#inscription">Essai gratuit</a></div>
     </header>
 
     <section class="l-hero">
       <div class="l-hero-txt">
+        <span class="l-badge">${svg("spark")}Nouveau : l'IA lit tes factures</span>
         <h1>Toute ta brigade dans une seule appli.</h1>
-        <p>Kuizo aide les restaurants à gérer le stock, les commandes, le coût des plats et le planning de l'équipe. Sur ordinateur, tablette et téléphone.</p>
-        <div class="btns"><a class="btn primary" href="#inscription">Créer mon compte</a><a class="btn ghost" href="#fonctions">Voir les fonctions</a></div>
-        <p class="hint">Tu crées ton restaurant, tu ajoutes ton équipe, c'est parti.</p>
+        <p>Stock, commandes, coût des plats, planning et pointage. Fini le carnet, les tableurs et le groupe WhatsApp.</p>
+        <div class="btns"><a class="btn primary" href="#inscription">Essayer 14 jours gratuits</a><a class="btn ghost" href="#tarifs">Voir les tarifs</a></div>
+        <ul class="l-trust"><li>${ck}Sans carte bancaire</li><li>${ck}Téléphone, tablette, ordi</li><li>${ck}Toute l'équipe incluse</li></ul>
       </div>
-      <div class="l-mock" aria-label="Aperçu de l'écran de stock de Kuizo">
-        <div class="mock-top"><span></span><span></span><span></span><b>Stock · La Tonnelle</b></div>
-        <div class="mock-body">
-          <div class="mock-alert">${svg("box")}<div><strong>2 produits à utiliser vite</strong><small>Crème liquide, Saint-Marcellin</small></div></div>
-          <ul>${stock.map(([n, q, s, c]) => `<li><span>${n}</span><span class="q">${q}</span><span class="tag ${c}">${s}</span></li>`).join("")}</ul>
+      <div class="l-visual" aria-label="Aperçu de Kuizo, avec des données d'exemple">
+        <div class="l-mock">
+          <div class="mock-top"><span></span><span></span><span></span><b>Stock · La Tonnelle</b></div>
+          <div class="mock-body">
+            <div class="mock-alert">${svg("box")}<div><strong>2 produits à utiliser vite</strong><small>Crème liquide, Saint-Marcellin</small></div></div>
+            <ul>${stock.map(([n, q, s, c]) => `<li><span>${n}</span><span class="q">${q}</span><span class="tag ${c}">${s}</span></li>`).join("")}</ul>
+          </div>
         </div>
-        <p class="mock-note">Aperçu, données d'exemple</p>
+        <div class="l-phone" aria-hidden="true">
+          <div class="ph-notch"></div>
+          <p class="ph-hi">Bonjour Sam</p>
+          <div class="ph-card ph-clock"><div><b>Ton service</b><small>Midi · 10h–15h</small></div><span>J'arrive</span></div>
+          <div class="ph-card"><small class="ph-lbl">Plat du jour · midi</small><b>Velouté de tomates à la crème</b><small class="ph-why">La crème périme demain</small></div>
+          <div class="ph-card"><small class="ph-lbl">Avec toi aujourd'hui</small><div class="ph-team"><i>L</i><i>P</i><i>M</i></div></div>
+        </div>
+        <div class="l-float">${svg("cam")}<div><b>Facture Metro lue</b><small>12 produits ajoutés au stock</small></div></div>
+      </div>
+    </section>
+
+    <section class="l-band alt">
+      <div class="l-in">
+        <h2>Ce que Kuizo change dans ta journée</h2>
+        <div class="l-pains">${pains.map(([t, a, b]) => `<article><h3>${t}</h3><p class="l-before">${a}</p><p class="l-after">${ck}<span>${b}</span></p></article>`).join("")}</div>
       </div>
     </section>
 
     <section class="l-band" id="fonctions">
       <div class="l-in">
-        <h2>Ce que Kuizo fait pour toi</h2>
-        <div class="l-feats">${feats.map(([i, t, d]) => `<article><span class="l-ico">${svg(i)}</span><h3>${t}</h3><p>${d}</p></article>`).join("")}</div>
-        <div class="l-ai"><div><strong>Avec l'IA : tes factures en photo et le plat du jour</strong><p>Prends une facture en photo : Kuizo remplit le stock, met les prix à jour et compte la dépense. Et quand des produits vont périmer, l'IA te propose des idées de plat du jour.</p></div></div>
+        <h2>Tout ce qu'il faut, rien de compliqué</h2>
+        <div class="l-row">
+          <div class="l-row-txt"><span class="l-ico">${svg("truck")}</span><h3>Le stock et les commandes</h3><p>Ajoute tes produits à la main ou en scannant le code-barres, avec leur date limite. Quand un produit passe sous son seuil, il arrive dans « À commander ». Kuizo prépare la commande de chaque fournisseur, et tu l'envoies par WhatsApp, SMS ou e-mail.</p></div>
+          <div class="l-card-mock"><p class="cm-h">À commander chez <b>Metro</b> <span class="tag warn">avant demain 14 h</span></p>
+            <ul><li><span>Farine T55</span><b>23,5 kg</b></li><li><span>Crème liquide 35 %</span><b>4 L</b></li><li><span>Beurre doux</span><b>2 kg</b></li></ul>
+            <div class="cm-foot"><span>Total 133,60 €</span><span class="cm-btn">Envoyer par WhatsApp</span></div></div>
+        </div>
+        <div class="l-row rev">
+          <div class="l-row-txt"><span class="l-ico">${svg("book")}</span><h3>Le coût de chaque plat</h3><p>Note les ingrédients de tes plats, même avec des sous-recettes comme une sauce. Kuizo calcule le coût de l'assiette avec tes vrais prix d'achat, ton coût matière, et le prix de vente conseillé. Il te prévient quand une hausse de prix fait passer un plat au-dessus de ton objectif.</p></div>
+          <div class="l-card-mock"><p class="cm-h"><b>Daurade, sauce vierge</b> <span class="tag ok">19,6 %</span></p>
+            <ul><li><span>Filet de daurade · 180 g</span><b>3,24 €</b></li><li><span>Citron · 1 pièce</span><b>0,30 €</b></li><li><span>Sauce vierge · 10 cl</span><b>0,74 €</b></li></ul>
+            <div class="cm-foot"><span>Coût 4,28 €</span><span>Vendu 24,00 €</span></div></div>
+        </div>
+        <div class="l-row">
+          <div class="l-row-txt"><span class="l-ico">${svg("cal")}</span><h3>Le planning et le pointage</h3><p>Fais la semaine en quelques clics avec tes services types, ou copie celle d'avant. Kuizo voit les indispos et les congés, et te prévient si quelqu'un dépasse son contrat. L'équipe pointe depuis son téléphone et peut échanger un service, que tu valides.</p></div>
+          <div class="l-card-mock l-week"><p class="cm-h"><b>Semaine du 14 décembre</b></p>
+            <div class="wk">${["Lun", "Mar", "Mer", "Jeu", "Ven"].map((d) => `<span class="wk-d">${d}</span>`).join("")}
+              ${[["Sam", [1, 1, 1, 1, 1]], ["Léa", [0, 1, 2, 1, 1]], ["Paul", [1, 0, 1, 1, 0]]].map(([n, r]) => `<span class="wk-n">${n}</span>${r.map((v) => `<span class="wk-c ${v === 1 ? "on" : v === 2 ? "off" : ""}">${v === 1 ? "11h–15h" : v === 2 ? "Congé" : ""}</span>`).join("")}`).join("")}</div></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="l-band l-ia" id="ia">
+      <div class="l-in l-row">
+        <div class="l-row-txt"><span class="l-badge">${svg("spark")}Formule Pro</span><h2>L'IA fait la paperasse à ta place</h2>
+          <ul class="l-ticks"><li>${ck}<span><b>Prends ta facture en photo.</b> Kuizo lit les produits, les quantités et les prix, remplit le stock, met les prix à jour et compte la dépense. Tu vérifies, tu valides.</span></li>
+          <li>${ck}<span><b>Le plat du jour avec tes restes.</b> L'IA regarde ce qui va périmer et te propose trois idées de plats. Le chef choisit et l'équipe le voit.</span></li></ul></div>
+        <div class="l-card-mock"><p class="cm-h">${svg("cam")} <b>Facture n° F-2291 · Metro</b></p>
+          <ul><li><span>CREME LIQ 35% 1L x6</span><b>6 L · 4,35 €</b></li><li><span>FARINE T55 SAC 5KG</span><b>5 kg · 0,92 €</b></li><li><span>BEURRE DOUX 1KG</span><b>2 kg · 9,80 €</b></li></ul>
+          <div class="cm-foot"><span class="tag ok">Pareil que sur la facture</span><span class="cm-btn">Ajouter au stock</span></div></div>
       </div>
     </section>
 
     <section class="l-band alt" id="comment">
       <div class="l-in">
-        <h2>Prêt en trois étapes</h2>
+        <h2>Prêt en cinq minutes</h2>
         <ol class="l-steps">
           <li><b>1</b><h3>Crée ton compte</h3><p>Avec ton e-mail, en une minute.</p></li>
           <li><b>2</b><h3>Crée ton restaurant</h3><p>Tu en deviens le patron.</p></li>
-          <li><b>3</b><h3>Ajoute ton équipe</h3><p>Tu notes les e-mails de tes cuisiniers et serveurs. Chacun voit ce qui le concerne.</p></li>
+          <li><b>3</b><h3>Ajoute ton équipe</h3><p>Chacun reçoit son accès et voit ce qui le concerne.</p></li>
         </ol>
         <div class="l-roles">
-          <div><span class="role patron">Patron</span><p>Voit et gère tout.</p></div>
-          <div><span class="role cuisine">Cuisine</span><p>Stock, commandes, fiches techniques, planning.</p></div>
-          <div><span class="role salle">Salle</span><p>Son planning, ses dispos, le pointage.</p></div>
+          <div><span class="role patron">Patron</span><p>Voit et gère tout, avec les chiffres du mois.</p></div>
+          <div><span class="role cuisine">Cuisine</span><p>Stock, commandes, fiches techniques, plat du jour, planning.</p></div>
+          <div><span class="role salle">Salle</span><p>Son planning, ses dispos, ses congés, le pointage.</p></div>
         </div>
       </div>
     </section>
 
     <section class="l-band" id="tarifs">
       <div class="l-in">
-        <h2>Tarifs</h2>
-        <p class="l-sub">14 jours d'essai gratuit, sans carte bancaire. Ensuite, un prix par restaurant pour toute l'équipe.</p>
-        <div class="plan-cards l-plans">${Object.entries(PLANS).map(([id, p]) => `<div class="plan-card ${id === "pro" ? "best" : ""}"><h4>${p.name}${id === "pro" ? ` <span class="tag info">avec l'IA</span>` : ""}</h4><p class="plan-price"><strong>${fmtPrix(p.mois)}</strong><span>par mois</span></p><p class="hint" style="margin:0">ou ${fmtPrix(p.an)} par an (2 mois offerts)</p><p style="margin:0">${p.text}</p><a class="btn ${id === "pro" ? "primary" : "ghost"}" href="#inscription">Essayer gratuitement</a></div>`).join("")}</div>
-        <p class="hint">Sans engagement. TVA non applicable, art. 293 B du CGI.</p>
+        <h2 class="l-center">Un prix simple, pour toute l'équipe</h2>
+        <p class="l-sub l-center">14 jours d'essai gratuit, sans carte bancaire. Ensuite, un prix par restaurant.</p>
+        <div class="plan-cards l-plans">${Object.entries(PLANS).map(([id, p]) => `<div class="plan-card ${id === "pro" ? "best" : ""}">${id === "pro" ? `<span class="l-pop">Le plus choisi</span>` : ""}<h4>${p.name}${id === "pro" ? ` <span class="tag info">avec l'IA</span>` : ""}</h4><p class="plan-price"><strong>${fmtPrix(p.mois)}</strong><span>par mois</span></p><p class="hint" style="margin:0">ou ${fmtPrix(p.an)} par an, 2 mois offerts</p>
+          <ul class="l-ticks small">${(id === "pro" ? ["Tout Essentiel", "Factures lues en photo", "Idées de plat du jour avec l'IA"] : incl).map((x) => `<li>${ck}<span>${x}</span></li>`).join("")}</ul>
+          <a class="btn ${id === "pro" ? "primary" : "ghost"}" href="#inscription">Essayer gratuitement</a></div>`).join("")}</div>
+        <p class="hint l-center">Sans engagement. TVA non applicable, art. 293 B du CGI.</p>
       </div>
     </section>
 
-    <section class="l-band">
-      <div class="l-in l-who"><h2>Pensé pour</h2><ul>${who.map((w) => `<li>${w}</li>`).join("")}</ul></div>
+    <section class="l-band alt" id="questions">
+      <div class="l-in l-faq">
+        <h2>Questions fréquentes</h2>
+        ${faq.map(([q, a]) => `<details><summary>${q}</summary><p>${a}</p></details>`).join("")}
+      </div>
     </section>
 
     <section class="l-cta">
       <div class="l-in">
         <h2>Essaie Kuizo pendant 14 jours.</h2>
-        <p>Gratuit, sans carte bancaire. Crée ton restaurant, ajoute ton équipe, et vois si ça te fait gagner du temps.</p>
+        <p>Gratuit, sans carte bancaire. Crée ton restaurant, ajoute ton équipe, et vois combien de temps tu gagnes.</p>
         <a class="btn primary" href="#inscription">Créer mon compte</a>
       </div>
     </section>
 
     <footer class="l-foot"><span class="brand"><div class="logo-mark">K</div>Kuizo</span><span>L'appli des équipes de restaurant</span><span class="legal-links">${legalLinks()}</span><a href="#connexion">Se connecter</a></footer>
+    <div class="l-sticky"><a class="btn primary" href="#inscription">Essayer 14 jours gratuits</a></div>
   </div>`;
+  const id = location.hash.slice(1);
+  if (id && document.getElementById(id)) document.getElementById(id).scrollIntoView();
 }
 
 /* ---------- Étape : ajouter toute l'équipe ---------- */
