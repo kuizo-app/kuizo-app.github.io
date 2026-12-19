@@ -45,6 +45,8 @@ function frError(err) {
   if (/Failed to fetch|NetworkError/i.test(m)) return "Pas de connexion internet. Réessaie.";
   return m || "Une erreur est survenue. Réessaie.";
 }
+/* Le logo : la toque */
+const TOQUE = '<svg viewBox="0 0 72 72" aria-hidden="true"><rect width="72" height="72" rx="18" fill="#0f3d2e"/><path d="M22 40c-5 0-8-4-8-8 0-5 4-8 9-8 1-5 6-9 13-9s12 4 13 9c5 0 9 3 9 8 0 4-3 8-8 8z" fill="#b8f2d0"/><rect x="23" y="40" width="26" height="12" rx="3" fill="#b8f2d0"/><rect x="23" y="45" width="26" height="2.5" fill="#0f3d2e"/><circle cx="54" cy="54" r="5" fill="#ff6b4a"/></svg>';
 const icons = {
   home: '<path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
   box: '<path d="M21 8l-9-5-9 5 9 5 9-5z"/><path d="M3 8v8l9 5 9-5V8"/><path d="M12 13v8"/>',
@@ -81,7 +83,7 @@ const PAGES = [
 /* ---------- Pas encore configuré ---------- */
 if (!cfg.supabaseUrl || /COLLE_ICI/.test(cfg.supabaseUrl) || !window.supabase) {
   $app.innerHTML = `<div class="onboard"><div class="card">
-    <div class="brand"><div class="logo-mark">K</div>Kuizo</div>
+    <div class="brand"><div class="logo-mark">${TOQUE}</div><span class="wordmark">kuizo</span></div>
     <h2>Il manque la connexion à Supabase</h2>
     <p>Ouvre le fichier <b>js/config.js</b> et colle l'adresse de ton projet Supabase et ta clé « anon public ». Tu les trouves dans Supabase, dans Project Settings, puis API.</p>
     ${!window.supabase && !/COLLE_ICI/.test(cfg.supabaseUrl || "COLLE_ICI") ? '<p class="error">La bibliothèque Supabase ne s\'est pas chargée. Vérifie ta connexion internet.</p>' : ""}
@@ -101,7 +103,7 @@ function renderAuth(mode = "login", msg = "") {
   const feats = [["box", "Stock et dates de péremption"], ["truck", "Commandes aux fournisseurs"], ["book", "Coût de chaque plat"], ["cal", "Planning de l'équipe"]];
   $app.innerHTML = `<div class="auth">
     <section class="auth-side">
-      <div class="brand"><div class="logo-mark">K</div>Kuizo</div>
+      <div class="brand"><div class="logo-mark">${TOQUE}</div><span class="wordmark">kuizo</span></div>
       <div><h1>Toute ta brigade dans une seule appli.</h1>
       <p>Le stock, les commandes, le coût des plats et le planning de l'équipe, sur ordinateur, tablette et téléphone.</p></div>
       <ul class="features">${feats.map(([i, t]) => `<li><span>${svg(i)}</span>${t}</li>`).join("")}</ul>
@@ -202,7 +204,7 @@ function renderOnboard(msg = "") {
   const email = state.session.user.email;
   const guess = state.session.user.user_metadata?.full_name || state.session.user.user_metadata?.name || "";
   $app.innerHTML = `<div class="onboard"><div class="stack" style="max-width:480px;width:100%">
-    <div class="brand" style="justify-content:center"><div class="logo-mark">K</div>Kuizo</div>
+    <div class="brand" style="justify-content:center"><div class="logo-mark">${TOQUE}</div><span class="wordmark">kuizo</span></div>
     <form class="card" id="f-resto">
       <h2>Crée ton restaurant</h2>
       <p class="hint" style="margin:0">Tu en deviens le patron. Tu pourras ensuite inviter ton équipe.</p>
@@ -257,7 +259,7 @@ function renderShell() {
   const gear = !mobileNav.some((p) => p.id === "reglages") ? `<a class="top-gear" href="#reglages" aria-label="Réglages">${svg("gear")}</a>` : "";
   $app.innerHTML = `<div class="shell">
     <aside class="side">
-      <div class="brand"><div class="logo-mark">K</div>Kuizo</div>
+      <div class="brand"><div class="logo-mark">${TOQUE}</div><span class="wordmark">kuizo</span></div>
       <div class="resto-pick"><small>Restaurant</small><strong>${esc(resto()?.name)}</strong>${picker}</div>
       <nav class="nav">${allowed.map((p) => `<a href="#${p.id}" ${p.id === page.id ? 'aria-current="page"' : ""}>${svg(p.icon)}${p.label}${p.soon ? '<span class="soon">bientôt</span>' : ""}</a>`).join("")}</nav>
       <div class="side-foot">
@@ -266,7 +268,7 @@ function renderShell() {
       </div>
     </aside>
     <div>
-      <header class="topbar"><div class="logo-mark">K</div><strong>${esc(resto()?.name)}</strong>${picker.replace('id="pick"', 'id="pick-m"')}${gear}</header>
+      <header class="topbar"><div class="logo-mark">${TOQUE}</div><strong>${esc(resto()?.name)}</strong>${picker.replace('id="pick"', 'id="pick-m"')}${gear}</header>
       ${resto()?.is_demo && state.admin ? `<div class="demo-bar"><span><b>Resto démo</b> · Voir comme</span><span class="demo-roles">${["patron", "cuisine", "salle"].map((r) => `<button data-role="${r}" aria-pressed="${m.role === r}">${ROLES[r]}</button>`).join("")}</span><button class="demo-reset" id="demo-reset">Remettre à zéro</button></div>` : ""}
       ${resto()?.plan === "essai" && !resto()?.is_demo && myRole() === "patron" && accessOf() === "pro" ? `<div class="trial-bar"><span>Essai gratuit : encore <b>${trialDays()} jour${trialDays() > 1 ? "s" : ""}</b></span><a href="#reglages">Choisir une formule</a></div>` : ""}
       <main class="main" id="page"></main>
@@ -848,7 +850,7 @@ function renderLegal(id) {
       <p>Kuizo n'utilise pas de cookies de publicité ni de mesure d'audience. Il garde seulement ta connexion et tes réglages dans ton navigateur, ce qui est nécessaire pour que l'appli marche.</p>`
   }[id];
   $app.innerHTML = `<div class="legal">
-    <header class="l-nav"><a class="brand" href="#"><div class="logo-mark">K</div>Kuizo</a><div class="l-nav-btns"><a class="btn ghost small" href="${state.session ? "#accueil" : "#"}">Retour</a></div></header>
+    <header class="l-nav"><a class="brand" href="#"><div class="logo-mark">${TOQUE}</div><span class="wordmark">kuizo</span></a><div class="l-nav-btns"><a class="btn ghost small" href="${state.session ? "#accueil" : "#"}">Retour</a></div></header>
     <article class="legal-in"><h1>${LEGAL_PAGES[id]}</h1>${body}
       <p class="hint" style="margin-top:28px">${Object.entries(LEGAL_PAGES).filter(([k]) => k !== id).map(([k, t]) => `<a href="#${k}">${t}</a>`).join(" · ")}</p></article>
   </div>`;
@@ -2831,7 +2833,7 @@ function renderLanding() {
   const incl = ["Stock et dates de péremption", "Scan des codes-barres", "Commandes aux fournisseurs", "Fiches techniques et coût des plats", "Planning, congés et pointage", "Toute l'équipe, sans supplément"];
   $app.innerHTML = `<div class="land">
     <header class="l-nav">
-      <a class="brand" href="#"><div class="logo-mark">K</div>Kuizo</a>
+      <a class="brand" href="#"><div class="logo-mark">${TOQUE}</div><span class="wordmark">kuizo</span></a>
       <nav><a href="#fonctions">Fonctions</a><a href="#ia">L'IA</a><a href="#tarifs">Tarifs</a><a href="#questions">Questions</a></nav>
       <div class="l-nav-btns"><a class="btn ghost small" href="#connexion">Se connecter</a><a class="btn primary small" href="#inscription">Essai gratuit</a></div>
     </header>
@@ -2947,7 +2949,7 @@ function renderLanding() {
       </div>
     </section>
 
-    <footer class="l-foot"><span class="brand"><div class="logo-mark">K</div>Kuizo</span><span>L'appli des équipes de restaurant</span><span class="legal-links">${legalLinks()}</span><a href="#connexion">Se connecter</a></footer>
+    <footer class="l-foot"><span class="brand"><div class="logo-mark">${TOQUE}</div><span class="wordmark">kuizo</span></span><span>L'appli des équipes de restaurant</span><span class="legal-links">${legalLinks()}</span><a href="#connexion">Se connecter</a></footer>
     <div class="l-sticky"><a class="btn primary" href="#inscription">Essayer 14 jours gratuits</a></div>
   </div>`;
   const id = location.hash.slice(1);
@@ -2964,7 +2966,7 @@ function renderTeamSetup(msg = "") {
     <button type="button" class="ts-del" aria-label="Retirer cette ligne">×</button>
   </div>`;
   $app.innerHTML = `<div class="onboard"><div class="stack" style="max-width:720px;width:100%">
-    <div class="brand" style="justify-content:center"><div class="logo-mark">K</div>Kuizo</div>
+    <div class="brand" style="justify-content:center"><div class="logo-mark">${TOQUE}</div><span class="wordmark">kuizo</span></div>
     <form class="card stack wide" id="f-team">
       <p class="hint" style="margin:0">Étape 2 sur 2 · ${esc(r?.name)}</p>
       <h2>Ajoute ton équipe</h2>
@@ -3022,7 +3024,7 @@ function renderTeamDone(list) {
   const url = location.origin + location.pathname;
   const text = `Salut ! On utilise Kuizo à ${r?.name || "notre restaurant"}. Crée ton compte ici avec ton adresse e-mail (celle que tu m'as donnée) : ${url}`;
   $app.innerHTML = `<div class="onboard"><div class="stack" style="max-width:560px;width:100%">
-    <div class="brand" style="justify-content:center"><div class="logo-mark">K</div>Kuizo</div>
+    <div class="brand" style="justify-content:center"><div class="logo-mark">${TOQUE}</div><span class="wordmark">kuizo</span></div>
     <div class="card stack">
       <h2>${list.length} invitation${list.length > 1 ? "s" : ""} prête${list.length > 1 ? "s" : ""}</h2>
       <ul class="people">${list.map((p) => `<li><div class="avatar">${esc(initials(p.display_name))}</div><div class="who"><strong>${esc(p.display_name)}</strong><small>${esc(p.email)}</small></div><span class="role ${esc(p.role)}">${esc(posteOf(p))}</span></li>`).join("")}</ul>
