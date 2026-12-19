@@ -65,6 +65,7 @@ const icons = {
   dots: '<circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/>',
   cam: '<path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13.5" r="3.5"/>',
   spark: '<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z"/>',
+  clip: '<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V3h6v1M9 10h6M9 14h6M9 18h3"/>',
   scan: '<path d="M4 7V5a1 1 0 0 1 1-1h2M17 4h2a1 1 0 0 1 1 1v2M20 17v2a1 1 0 0 1-1 1h-2M7 20H5a1 1 0 0 1-1-1v-2"/><path d="M8 8v8M11 8v8M14 8v8M17 8v8"/>'
 };
 const svg = (name) => `<svg viewBox="0 0 24 24" aria-hidden="true">${icons[name]}</svg>`;
@@ -75,6 +76,7 @@ const PAGES = [
   { id: "stock", label: "Stock", icon: "box", roles: ["patron", "cuisine"], text: "Ajoute tes produits à la main ou en scannant le code-barres, suis les dates de péremption et reçois une alerte avant qu'un produit manque." },
   { id: "commandes", label: "Commandes", icon: "truck", roles: ["patron", "cuisine"], text: "Kuizo prépare la commande de chaque fournisseur avec ce qu'il faut racheter, tu l'envoies par WhatsApp, SMS ou e-mail, et la livraison entre dans le stock." },
   { id: "fiches", label: "Fiches techniques", short: "Fiches", icon: "book", roles: ["patron", "cuisine"], text: "Note les ingrédients de chaque plat : Kuizo calcule le coût de la portion, ta marge, et te prévient quand un plat coûte trop cher." },
+  { id: "inventaire", label: "Inventaire", icon: "clip", roles: ["patron", "cuisine", "salle"] },
   { id: "planning", label: "Planning", icon: "cal", roles: ["patron", "cuisine", "salle"], text: "Le planning de la semaine, les dispos de chacun, les congés, les échanges de services et le pointage." },
   { id: "equipe", label: "Équipe", icon: "team", roles: ["patron"] },
   { id: "reglages", label: "Réglages", icon: "gear", roles: ["patron", "cuisine", "salle"] }
@@ -188,7 +190,7 @@ async function loadMemberships() {
   const joined = await sb.rpc("accept_invitations");
   if (joined.data > 0) toast(joined.data > 1 ? "Tu as rejoint tes restaurants" : "Tu as rejoint ton restaurant");
   const { data, error } = await sb.from("members")
-    .select("restaurant_id, role, display_name, job_title, restaurants(id, name, city, owner_id, plan, is_demo, food_cost_target, trial_ends_at, billing_period, sub_status, paid_until, stripe_subscription_id)")
+    .select("restaurant_id, role, display_name, job_title, restaurants(id, name, city, owner_id, plan, is_demo, food_cost_target, trial_ends_at, billing_period, sub_status, paid_until, stripe_subscription_id, inventory_day)")
     .eq("user_id", state.session.user.id)
     .order("created_at");
   if (error) throw error;
@@ -310,6 +312,7 @@ async function renderPage(page) {
   if (page.id === "commandes") return renderOrders(el);
   if (page.id === "fiches") return renderFiches(el);
   if (page.id === "planning") return renderPlanning(el);
+  if (page.id === "inventaire") return renderInventaire(el);
   if (page.soon) return renderSoon(el, page);
   if (page.id === "accueil") return renderHome(el);
   if (page.id === "equipe") return renderTeam(el);
@@ -330,7 +333,7 @@ async function renderHome(el) {
   const keep = pl.week;
   pl.week = mondayOf(new Date());
   const fail = (e) => (e instanceof Error ? e : new Error(e?.message || "Erreur"));
-  const [pe, sp, nx, ke] = await Promise.all([
+  const [pe, sp, nx, ke, iv] = await Promise.all([
     loadPlanning().then(() => null, fail),
     sb.from("daily_specials").select("*").eq("restaurant_id", state.rid).eq("day", todayStr()).maybeSingle(),
     sb.from("shifts").select("*").eq("restaurant_id", state.rid).eq("user_id", uid).gte("day", todayStr()).order("day").order("start_time").limit(6),
@@ -343,11 +346,13 @@ async function renderHome(el) {
       if (i.error) throw i.error;
       fic.recipes = r.data; fic.items = i.data;
       return null;
-    }, fail).catch(fail) : null
+    }, fail).catch(fail) : null,
+    sb.from("inventories").select("id, status, started_at, closed_at").eq("restaurant_id", state.rid).in("status", ["en_cours", "validee"]).order("started_at", { ascending: false }).limit(1)
   ]);
   pl.week = keep;
   if (!document.getElementById("h-body")) return;
   home.special = sp.error ? null : sp.data;
+  home.inv = iv.error ? null : iv.data?.[0] || null;
   home.next = nx.error ? [] : nx.data;
   home.errPlan = pe; home.errKitchen = ke;
   drawHome(el);
@@ -391,6 +396,14 @@ function drawHome(el) {
       <div><strong>${o ? `Arrivé à ${esc(new Date(o.clock_in).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" }))}` : next ? `Ton prochain service : ${esc(when)}` : "Ton prochain service"}</strong>
         <small>${o ? `Tu es là depuis ${esc(fmtH((Date.now() - new Date(o.clock_in)) / 3600000))}` : next ? esc(shiftText(next)) : "Rien de prévu pour l'instant"}</small></div>
       <button class="btn ${o ? "danger" : "primary"}" id="h-clock">${o ? "Je pars" : "J'arrive"}</button></div>`);
+  }
+
+  /* Inventaire : en cours, ou c'est le jour */
+  const iv = home.inv;
+  if (iv?.status === "en_cours") {
+    cards.push(`<a class="card h-inv" href="#inventaire"><span class="h-inv-i">${svg("clip")}</span><span><strong>Inventaire en cours</strong><small>Prends une zone et compte ce que tu vois</small></span><span class="btn primary small">Compter</span></a>`);
+  } else if (kitchen && invDue() && !(iv && sameMonth(iv.closed_at))) {
+    cards.push(`<a class="card h-inv" href="#inventaire"><span class="h-inv-i">${svg("clip")}</span><span><strong>C'est le jour de l'inventaire</strong><small>On compte le stock zone par zone, chacun la sienne</small></span><span class="btn primary small">Commencer</span></a>`);
   }
 
   const grid = [];
@@ -1141,7 +1154,7 @@ function drawStock(el) {
   el.querySelectorAll("#s-add, #s-add2").forEach((b) => b.addEventListener("click", () => productForm(el)));
   el.querySelector("#s-scan").addEventListener("click", () => scanFlow(el));
   el.querySelector("#s-facture").addEventListener("click", () => invoiceFlow(() => refresh(el)));
-  el.querySelector("#s-inv").addEventListener("click", () => inventory(el));
+  el.querySelector("#s-inv").addEventListener("click", () => { location.hash = "#inventaire"; });
   el.querySelector("#s-zones").addEventListener("click", () => zonesForm(el));
   el.querySelectorAll(".s-list [data-act]").forEach((b) => b.addEventListener("click", () => {
     const p = byId(b.closest("li").dataset.id);
@@ -1342,29 +1355,297 @@ async function productDetail(el, p) {
   });
 }
 
-function inventory(el) {
-  if (!stock.products.length) return toast("Ajoute d'abord des produits");
-  el.innerHTML = `<div class="page-head"><div><h1>Inventaire</h1><p>Recompte chaque produit et corrige la quantité. Laisse la case telle quelle si c'est juste.</p></div>
-    <div class="btns"><button class="btn ghost small" id="inv-cancel">Annuler</button><button class="btn primary small" id="inv-save">Enregistrer l'inventaire</button></div></div>
-    ${[...stock.zones.map((z) => ({ id: z.id, name: z.name })), { id: null, name: "Sans zone" }].map((g) => { const items = stock.products.filter((p) => (p.zone_id || null) === g.id); return items.length ? `<section class="s-group"><h2>${esc(g.name)}</h2><ul class="inv-list">${items.map((p) => `<li><label for="inv-${esc(p.id)}"><strong>${esc(p.name)}</strong><small>Kuizo pense : ${esc(fmtQty(p.total))} ${esc(p.unit)}</small></label><span class="inv-in"><input id="inv-${esc(p.id)}" data-id="${esc(p.id)}" inputmode="decimal" value="${esc(fmtQty(p.total).replace(/\s/g, ""))}"><span>${esc(p.unit)}</span></span></li>`).join("")}</ul></section>` : ""; }).join("")}
-    <p id="inv-msg"></p>`;
-  el.querySelector("#inv-cancel").addEventListener("click", () => drawStock(el));
-  el.querySelector("#inv-save").addEventListener("click", async (e) => {
-    const msg = el.querySelector("#inv-msg");
-    const changes = [];
-    for (const i of el.querySelectorAll(".inv-list input")) {
-      const p = stock.products.find((x) => x.id === i.dataset.id), v = num(i.value);
-      if (isNaN(v) || v < 0) { msg.className = "error"; msg.textContent = `Quantité invalide pour ${p.name}.`; i.focus(); return; }
-      if (Math.abs(v - p.total) > 1e-9) changes.push([p, v]);
-    }
-    if (!changes.length) { toast("Rien à corriger, le stock est juste"); return drawStock(el); }
+/* ---------- Inventaire du mois ---------- */
+const inv = { cur: null, zones: [], counts: {}, hist: [], names: {}, view: "home", zone: null, lines: [], report: null, rinv: null };
+const NIL = "00000000-0000-0000-0000-000000000000";
+const MONTHS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"];
+const invMonth = (d) => { const x = new Date(d); return MONTHS[x.getMonth()] + " " + x.getFullYear(); };
+const invDay = () => { const d = resto()?.inventory_day; return d === undefined ? 0 : d; };
+const invDayText = (d) => d == null ? "Pas de rappel" : d === 0 ? "Le dernier jour du mois" : d === 1 ? "Le 1er du mois" : `Le ${d} du mois`;
+/* Le jour du rappel est arrivé ce mois-ci */
+function invDue() {
+  const d = invDay(); if (d == null) return false;
+  const now = new Date(), last = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+  return now.getDate() >= (d === 0 ? last : Math.min(d, last));
+}
+const sameMonth = (a) => { const x = new Date(a), n = new Date(); return x.getFullYear() === n.getFullYear() && x.getMonth() === n.getMonth(); };
+const invMine = (z) => myRole() !== "salle" || z.salle;
+
+async function loadInv() {
+  const [c, h, m] = await Promise.all([
+    sb.from("inventories").select("*").eq("restaurant_id", state.rid).eq("status", "en_cours").maybeSingle(),
+    sb.from("inventories").select("*").eq("restaurant_id", state.rid).eq("status", "validee").order("closed_at", { ascending: false }).limit(24),
+    sb.from("members").select("user_id, display_name").eq("restaurant_id", state.rid)
+  ]);
+  if (c.error) throw c.error;
+  if (h.error) throw h.error;
+  inv.cur = c.data; inv.hist = h.data;
+  inv.names = Object.fromEntries((m.data || []).map((x) => [x.user_id, x.display_name]));
+  inv.zones = []; inv.counts = {};
+  if (inv.cur) {
+    const [z, l] = await Promise.all([
+      sb.from("inventory_zones").select("*").eq("inventory_id", inv.cur.id).order("position"),
+      sb.from("inventory_lines").select("zone_key").eq("inventory_id", inv.cur.id).not("counted", "is", null)
+    ]);
+    if (z.error) throw z.error;
+    inv.zones = z.data;
+    for (const x of l.data || []) inv.counts[x.zone_key] = (inv.counts[x.zone_key] || 0) + 1;
+  }
+}
+
+async function renderInventaire(el) {
+  el.innerHTML = `<div class="page-head"><div><h1>Inventaire</h1><p>Chargement…</p></div></div>`;
+  inv.view = "home";
+  try { await loadInv(); } catch (e) { el.innerHTML += `<p class="error">${esc(frError(e))}</p>`; return; }
+  drawInv(el);
+}
+
+function drawInv(el) {
+  if (inv.view === "zone") return drawInvZone(el);
+  if (inv.view === "report") return drawInvReport(el);
+  const role = myRole(), isP = role === "patron", kitchen = role !== "salle", uid = state.session.user.id;
+  const c = inv.cur;
+  let main;
+  if (c) {
+    const zs = inv.zones.filter(invMine);
+    const done = inv.zones.filter((z) => z.done).length;
+    main = `<div class="card stack">
+        <div class="iv-top"><div><h3>Inventaire de ${esc(invMonth(c.started_at))}</h3><p class="hint" style="margin:0">Commencé par ${esc(inv.names[c.started_by] || "l'équipe")} le ${esc(new Date(c.started_at).toLocaleDateString("fr-FR", { day: "numeric", month: "long" }))} à ${esc(new Date(c.started_at).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" }))}</p></div>
+          <span class="tag ${done === inv.zones.length ? "ok" : "warn"}">${done} zone${done > 1 ? "s" : ""} sur ${inv.zones.length} finie${done > 1 ? "s" : ""}</span></div>
+        <div class="iv-bar"><span style="width:${inv.zones.length ? Math.round((done / inv.zones.length) * 100) : 0}%"></span></div>
+        <p class="hint" style="margin:0">Chacun prend une zone et compte ce qu'il voit. ${kitchen ? "Quand tout est compté, regarde le résultat." : ""}</p>
+      </div>
+      <div class="iv-zones">${zs.map((z) => {
+        const mine = z.taken_by === uid, n = inv.counts[z.zone_key] || 0;
+        const tag = z.done ? `<span class="tag ok">Finie</span>` : z.taken_by ? `<span class="tag info">${mine ? "Toi" : esc(inv.names[z.taken_by] || "Prise")}</span>` : `<span class="tag warn">Libre</span>`;
+        const btn = z.done ? "Revoir" : mine ? "Continuer" : z.taken_by ? "Ouvrir" : "Je prends cette zone";
+        return `<div class="card iv-zone ${z.done ? "is-done" : ""}"><div class="iv-zh"><strong>${esc(z.name)}</strong>${tag}</div>
+          <small class="hint">${n} produit${n > 1 ? "s" : ""} compté${n > 1 ? "s" : ""} sur ${z.nb}${z.taken_by && !mine && !z.done ? ` · ${esc(inv.names[z.taken_by] || "")} compte` : ""}</small>
+          <div class="iv-zbar"><span style="width:${z.nb ? Math.min(100, Math.round((n / z.nb) * 100)) : 0}%"></span></div>
+          <button class="btn ${z.done || (z.taken_by && !mine) ? "ghost" : "primary"} small" data-zone="${esc(z.zone_key)}">${btn}</button></div>`;
+      }).join("") || `<div class="card empty"><strong>Aucune zone pour toi</strong><span>La salle compte le bar.</span></div>`}</div>
+      ${kitchen ? `<div class="btns"><button class="btn primary" id="iv-report">Voir le résultat</button>${isP ? `<button class="btn danger" id="iv-cancel">Annuler l'inventaire</button>` : ""}</div>` : ""}`;
+  } else {
+    const due = invDue() && !inv.hist.some((h) => sameMonth(h.closed_at));
+    main = `<div class="card stack iv-start">
+        <h3>${due ? "C'est le jour de l'inventaire" : "Pas d'inventaire en cours"}</h3>
+        <p class="hint" style="margin:0">On compte tout le stock zone par zone. Chacun prend une zone (la salle peut faire le bar), et le patron valide à la fin : Kuizo corrige le stock et calcule ce qu'il vaut.</p>
+        <button class="btn primary" id="iv-start">Commencer l'inventaire</button></div>`;
+  }
+  const hist = kitchen && inv.hist.length ? `<section class="s-group"><h2>Inventaires validés</h2><ul class="s-list iv-hist">${inv.hist.map((h) => {
+    const gap = Number(h.value_counted || 0) - Number(h.value_expected || 0);
+    return `<li><span><strong>${esc(invMonth(h.started_at).replace(/^./, (x) => x.toUpperCase()))}</strong><small>Validé le ${esc(new Date(h.closed_at).toLocaleDateString("fr-FR", { day: "numeric", month: "long" }))}${h.closed_by && inv.names[h.closed_by] ? " par " + esc(inv.names[h.closed_by]) : ""}</small></span>
+      <span class="iv-val"><b>${esc(fmtEur(h.value_counted))}</b><small class="${gap < -0.005 ? "neg" : gap > 0.005 ? "pos" : ""}">Écart ${gap > 0.005 ? "+" : ""}${esc(fmtEur(gap))}</small></span>
+      <span class="btns"><button class="btn ghost small" data-see="${esc(h.id)}">Voir</button><button class="btn ghost small" data-pdf="${esc(h.id)}">PDF</button></span></li>`;
+  }).join("")}</ul></section>` : "";
+  el.innerHTML = `<div class="page-head"><div><h1>Inventaire</h1><p>Rappel : ${esc(invDayText(invDay()).toLowerCase())}${isP ? ` · <button class="linkbtn" id="iv-day">Changer</button>` : ""}</p></div></div>
+    ${main}${hist}`;
+
+  el.querySelector("#iv-start")?.addEventListener("click", async (e) => {
     e.currentTarget.disabled = true;
-    for (const [p, v] of changes) {
-      const { error } = await sb.rpc("stock_count", { p_product: p.id, p_real: v });
-      if (error) { msg.className = "error"; msg.textContent = `${p.name} : ${frError(error)}`; return; }
-    }
-    toast(`Inventaire enregistré (${changes.length} correction${changes.length > 1 ? "s" : ""})`); refresh(el);
+    const { error } = await sb.rpc("inv_start", { p_restaurant: state.rid });
+    if (error) { e.currentTarget.disabled = false; return toast(frError(error)); }
+    await renderInventaire(el);
   });
+  el.querySelectorAll("[data-zone]").forEach((b) => b.addEventListener("click", async () => {
+    const z = inv.zones.find((x) => x.zone_key === b.dataset.zone);
+    b.disabled = true;
+    if (!z.taken_by && !z.done) {
+      const { error } = await sb.rpc("inv_take", { p_inv: inv.cur.id, p_zone: z.zone_key, p_take: true });
+      if (error) { b.disabled = false; return toast(frError(error)); }
+      z.taken_by = uid;
+    }
+    openInvZone(el, z);
+  }));
+  el.querySelector("#iv-report")?.addEventListener("click", () => openInvReport(el, inv.cur));
+  el.querySelector("#iv-cancel")?.addEventListener("click", () => sheet(`<h2>Annuler l'inventaire ?</h2><p>Tout ce qui a été compté sera effacé. Le stock ne change pas.</p>
+    <div class="btns"><button class="btn ghost" data-no>Garder</button><button class="btn danger" data-yes>Annuler l'inventaire</button></div>`, (box, close) => {
+    box.querySelector("[data-no]").addEventListener("click", close);
+    box.querySelector("[data-yes]").addEventListener("click", async (e) => {
+      e.currentTarget.disabled = true;
+      const { error } = await sb.rpc("inv_cancel", { p_inv: inv.cur.id });
+      if (error) return toast(frError(error));
+      close(); toast("Inventaire annulé"); renderInventaire(el);
+    });
+  }));
+  el.querySelector("#iv-day")?.addEventListener("click", () => invDayForm(el));
+  el.querySelectorAll("[data-see]").forEach((b) => b.addEventListener("click", () => openInvReport(el, inv.hist.find((h) => h.id === b.dataset.see))));
+  el.querySelectorAll("[data-pdf]").forEach((b) => b.addEventListener("click", () => invPdf(inv.hist.find((h) => h.id === b.dataset.pdf))));
+}
+
+function invDayForm(el) {
+  const d = invDay();
+  const opts = [[null, "Pas de rappel"], [0, "Le dernier jour du mois"], ...Array.from({ length: 28 }, (_, i) => [i + 1, invDayText(i + 1)])];
+  sheet(`<h2>Rappel d'inventaire</h2><p class="hint" style="margin:0">Le jour venu, Kuizo affiche « C'est le jour de l'inventaire » sur l'accueil du patron et de la cuisine, jusqu'à ce qu'il soit fait.</p>
+    <label class="field">Quel jour ?<select id="ivd">${opts.map(([v, t]) => `<option value="${v == null ? "" : v}" ${v === d ? "selected" : ""}>${esc(t)}</option>`).join("")}</select></label>
+    <button class="btn primary" id="ivd-ok">Enregistrer</button>`, (box, close) => {
+    box.querySelector("#ivd-ok").addEventListener("click", async (e) => {
+      const raw = box.querySelector("#ivd").value, v = raw === "" ? null : Number(raw);
+      e.currentTarget.disabled = true;
+      const { error } = await sb.from("restaurants").update({ inventory_day: v }).eq("id", state.rid);
+      if (error) { e.currentTarget.disabled = false; return toast(frError(error)); }
+      resto().inventory_day = v;
+      close(); toast("Rappel enregistré"); drawInv(el);
+    });
+  });
+}
+
+async function openInvZone(el, z) {
+  inv.view = "zone"; inv.zone = z; inv.lines = [];
+  el.innerHTML = `<div class="page-head"><div><h1>${esc(z.name)}</h1><p>Chargement…</p></div></div>`;
+  const { data, error } = await sb.rpc("inv_zone_lines", { p_inv: inv.cur.id, p_zone: z.zone_key });
+  if (error) { inv.view = "home"; toast(frError(error)); return drawInv(el); }
+  inv.lines = data;
+  drawInvZone(el);
+}
+
+function drawInvZone(el) {
+  const z = inv.zone, ls = inv.lines;
+  const n = ls.filter((l) => l.counted != null).length;
+  const val = (l) => l.counted == null ? "" : fmtQty(l.counted).replace(/\s/g, "");
+  el.innerHTML = `<div class="page-head"><div><button class="linkbtn" id="iz-back">← Toutes les zones</button><h1>${esc(z.name)}</h1><p id="iz-count">${n} compté${n > 1 ? "s" : ""} sur ${ls.length}. Tape ce que tu vois, Kuizo enregistre tout seul.</p></div></div>
+    <ul class="inv-list iz-list">${ls.map((l) => `<li data-id="${esc(l.product_id)}" class="${l.counted != null ? "is-ok" : ""}">
+      <label for="iz-${esc(l.product_id)}"><strong>${esc(l.name)}</strong><small>Kuizo pense : ${esc(fmtQty(l.expected))} ${esc(l.unit)}</small></label>
+      <span class="iz-acts"><button class="btn ghost small" data-same title="Mettre ce que Kuizo pense">C'est juste</button>
+        <span class="kz-u iz-u"><input id="iz-${esc(l.product_id)}" inputmode="decimal" value="${esc(val(l))}" placeholder="${esc(fmtQty(l.expected).replace(/\s/g, ""))}" aria-label="Quantité comptée de ${esc(l.name)}"><b>${esc(l.unit)}</b></span>
+        <span class="iz-ok" aria-hidden="true">${svg("check")}</span></span></li>`).join("")}</ul>
+    <div class="btns iz-foot"><button class="btn primary" id="iz-done">${z.done ? "Retour aux zones" : "J'ai fini cette zone"}</button></div>`;
+
+  const upd = () => { const k = inv.lines.filter((l) => l.counted != null).length; el.querySelector("#iz-count").textContent = `${k} compté${k > 1 ? "s" : ""} sur ${inv.lines.length}. Tape ce que tu vois, Kuizo enregistre tout seul.`; };
+  const save = async (li, raw) => {
+    const l = inv.lines.find((x) => x.product_id === li.dataset.id);
+    const v = String(raw).trim() === "" ? null : num(raw);
+    if (v != null && (isNaN(v) || v < 0)) { li.classList.add("is-bad"); return toast(`Quantité invalide pour ${l.name}`); }
+    li.classList.remove("is-bad");
+    if (v === (l.counted == null ? null : Number(l.counted))) return;
+    li.classList.add("is-saving");
+    const { error } = await sb.rpc("inv_set", { p_inv: inv.cur.id, p_product: l.product_id, p_qty: v });
+    li.classList.remove("is-saving");
+    if (error) { li.classList.add("is-bad"); return toast(frError(error)); }
+    l.counted = v; li.classList.toggle("is-ok", v != null);
+    inv.counts[inv.zone.zone_key] = inv.lines.filter((x) => x.counted != null).length;
+    upd();
+  };
+  el.querySelectorAll(".iz-list li").forEach((li) => {
+    const i = li.querySelector("input");
+    i.addEventListener("change", () => save(li, i.value));
+    i.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); i.blur(); const nx = li.nextElementSibling?.querySelector("input"); nx?.focus(); } });
+    li.querySelector("[data-same]").addEventListener("click", () => { const l = inv.lines.find((x) => x.product_id === li.dataset.id); i.value = fmtQty(l.expected).replace(/\s/g, ""); save(li, i.value); });
+  });
+  el.querySelector("#iz-back").addEventListener("click", () => renderInventaire(el));
+  el.querySelector("#iz-done").addEventListener("click", async (e) => {
+    if (inv.zone.done) return renderInventaire(el);
+    const left = inv.lines.filter((l) => l.counted == null).length;
+    const finish = async () => {
+      e.currentTarget.disabled = true;
+      const { error } = await sb.rpc("inv_zone_done", { p_inv: inv.cur.id, p_zone: inv.zone.zone_key, p_done: true });
+      if (error) { e.currentTarget.disabled = false; return toast(frError(error)); }
+      toast(`${inv.zone.name} : c'est fait`); renderInventaire(el);
+    };
+    if (!left) return finish();
+    sheet(`<h2>Il reste ${left} produit${left > 1 ? "s" : ""}</h2><p>Les produits pas comptés gardent la quantité que Kuizo pense avoir.</p>
+      <div class="btns"><button class="btn ghost" data-no>Continuer à compter</button><button class="btn primary" data-yes>Finir quand même</button></div>`, (box, close) => {
+      box.querySelector("[data-no]").addEventListener("click", close);
+      box.querySelector("[data-yes]").addEventListener("click", () => { close(); finish(); });
+    });
+  });
+}
+
+async function invRows(id) {
+  const { data, error } = await sb.rpc("inv_report", { p_inv: id });
+  if (error) throw error;
+  return data.map((r) => ({ ...r, expected: Number(r.expected), counted: r.counted == null ? null : Number(r.counted), price: r.price == null ? null : Number(r.price) }));
+}
+const invSum = (rows) => {
+  const counted = rows.filter((r) => r.counted != null);
+  const value = rows.reduce((s, r) => s + (r.counted ?? r.expected) * (r.price || 0), 0);
+  const gap = counted.reduce((s, r) => s + (r.counted - r.expected) * (r.price || 0), 0);
+  const gaps = counted.filter((r) => Math.abs(r.counted - r.expected) > 1e-9).sort((a, b) => (a.counted - a.expected) * (a.price || 0) - (b.counted - b.expected) * (b.price || 0));
+  return { counted, value, gap, gaps, missing: rows.filter((r) => r.counted == null) };
+};
+
+async function openInvReport(el, v) {
+  inv.view = "report"; inv.rinv = v; inv.report = null;
+  el.innerHTML = `<div class="page-head"><div><h1>Résultat</h1><p>Chargement…</p></div></div>`;
+  try { inv.report = await invRows(v.id); } catch (e) { inv.view = "home"; toast(frError(e)); return drawInv(el); }
+  drawInvReport(el);
+}
+
+function drawInvReport(el) {
+  const v = inv.rinv, rows = inv.report, open = v.status === "en_cours", isP = myRole() === "patron";
+  const s = invSum(rows);
+  const q = (n, u) => `${fmtQty(n)} ${u}`;
+  el.innerHTML = `<div class="page-head"><div><button class="linkbtn" id="ir-back">← Inventaire</button><h1>${open ? "Résultat en cours" : "Inventaire de " + esc(invMonth(v.started_at))}</h1>
+      <p>${open ? "Rien n'est encore changé dans le stock." : `Validé le ${esc(new Date(v.closed_at).toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric" }))}${inv.names[v.closed_by] ? " par " + esc(inv.names[v.closed_by]) : ""}.`}</p></div>
+      <div class="btns">${!open ? `<button class="btn ghost small" id="ir-pdf">PDF pour le comptable</button>` : ""}</div></div>
+    <div class="h-stats ir-stats">
+      <div class="h-stat"><small>Valeur du stock</small><strong>${esc(fmtEur(s.value))}</strong><span>Prix d'achat</span></div>
+      <div class="h-stat"><small>Écart</small><strong><span class="${s.gap < -0.005 ? "neg" : s.gap > 0.005 ? "pos" : ""}">${s.gap > 0.005 ? "+" : ""}${esc(fmtEur(s.gap))}</span></strong><span>${s.gap < -0.005 ? "Il manque de la marchandise" : s.gap > 0.005 ? "Il y a plus que prévu" : "Tout est juste"}</span></div>
+      <div class="h-stat"><small>Produits comptés</small><strong>${s.counted.length} / ${rows.length}</strong><span>${s.missing.length ? `${s.missing.length} gardent leur quantité` : "Tout est compté"}</span></div>
+      <div class="h-stat"><small>Écarts</small><strong>${s.gaps.length}</strong><span>produit${s.gaps.length > 1 ? "s" : ""} pas juste${s.gaps.length > 1 ? "s" : ""}</span></div>
+    </div>
+    ${open && isP ? `<div class="card stack ir-val"><strong>Tout est bon ?</strong><span class="hint">Kuizo met le stock à jour avec ce qui a été compté. Ce qui a bougé pendant le comptage est gardé.</span>
+      <button class="btn primary" id="ir-ok" ${s.counted.length ? "" : "disabled"}>Valider et corriger le stock</button></div>` : open ? `<p class="hint">Le patron valide l'inventaire pour corriger le stock.</p>` : ""}
+    <section class="s-group"><h2>Les écarts</h2>${s.gaps.length ? `<ul class="s-list ir-list">${s.gaps.map((r) => {
+      const d = r.counted - r.expected, e = d * (r.price || 0);
+      return `<li><span><strong>${esc(r.name)}</strong><small>${esc(r.zone_name)} · Kuizo pensait ${esc(q(r.expected, r.unit))}, compté ${esc(q(r.counted, r.unit))}</small></span>
+        <span class="iv-val"><b class="${d < 0 ? "neg" : "pos"}">${d > 0 ? "+" : "−"}${esc(q(Math.abs(d), r.unit))}</b><small>${r.price != null ? (e > 0 ? "+" : "") + esc(fmtEur(e)) : "Pas de prix"}</small></span></li>`;
+    }).join("")}</ul>` : `<div class="card empty"><strong>${s.counted.length ? "Aucun écart" : "Rien n'est encore compté"}</strong>${s.counted.length ? "<span>Tout ce qui a été compté est juste.</span>" : ""}</div>`}</section>
+    ${s.missing.length ? `<details class="card ir-miss"><summary>${s.missing.length} produit${s.missing.length > 1 ? "s" : ""} pas compté${s.missing.length > 1 ? "s" : ""}</summary><ul>${s.missing.map((r) => `<li>${esc(r.name)} <small class="hint">${esc(r.zone_name)} · ${esc(q(r.expected, r.unit))}</small></li>`).join("")}</ul></details>` : ""}`;
+
+  el.querySelector("#ir-back").addEventListener("click", () => renderInventaire(el));
+  el.querySelector("#ir-pdf")?.addEventListener("click", () => invPdf(v, rows));
+  el.querySelector("#ir-ok")?.addEventListener("click", () => sheet(`<h2>Valider l'inventaire ?</h2>
+    <p>${s.counted.length} produit${s.counted.length > 1 ? "s" : ""} ${s.counted.length > 1 ? "vont être corrigés" : "va être corrigé"} dans le stock.${s.missing.length ? ` Les ${s.missing.length} pas comptés gardent leur quantité.` : ""}</p>
+    <div class="btns"><button class="btn ghost" data-no>Pas encore</button><button class="btn primary" data-yes>Valider</button></div>`, (box, close) => {
+    box.querySelector("[data-no]").addEventListener("click", close);
+    box.querySelector("[data-yes]").addEventListener("click", async (e) => {
+      e.currentTarget.disabled = true;
+      const { error } = await sb.rpc("inv_validate", { p_inv: v.id });
+      if (error) { e.currentTarget.disabled = false; return toast(frError(error)); }
+      close(); toast("Inventaire validé, le stock est à jour");
+      await loadInv();
+      const done = inv.hist.find((h) => h.id === v.id);
+      if (done) openInvReport(el, done); else renderInventaire(el);
+    });
+  }));
+}
+
+/* PDF pour le comptable : une page à imprimer ou enregistrer en PDF */
+async function invPdf(v, rows) {
+  const w = window.open("", "_blank");
+  if (!w) return toast("Autorise les fenêtres pour ce site, puis réessaie");
+  w.document.write(`<p style="font-family:sans-serif;padding:20px">Préparation du PDF…</p>`);
+  try { rows = rows || await invRows(v.id); } catch (e) { w.close(); return toast(frError(e)); }
+  const s = invSum(rows), r0 = resto();
+  const fq = (n) => fmtQty(n), fe = (n) => fmtEur(n);
+  const zones = [...new Set(rows.map((r) => r.zone_name))];
+  const html = `<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8"><title>Inventaire ${esc(invMonth(v.started_at))} · ${esc(r0?.name)}</title><style>
+    body{font-family:Helvetica,Arial,sans-serif;color:#1d2a24;margin:32px;font-size:12px}
+    h1{font-size:20px;margin:0 0 4px}h2{font-size:14px;margin:22px 0 6px;color:#0f3d2e}p{margin:0 0 4px}
+    table{width:100%;border-collapse:collapse;table-layout:fixed}th:first-child,td:first-child{width:40%}th,td{padding:5px 6px;border-bottom:1px solid #dde3df;text-align:left}
+    th{font-size:11px;text-transform:uppercase;color:#5b6b63}td.n,th.n{text-align:right;white-space:nowrap}
+    .tot td{font-weight:bold;border-top:2px solid #1d2a24}.box{display:flex;gap:24px;margin:16px 0;padding:12px;border:1px solid #dde3df;border-radius:8px}
+    .box b{display:block;font-size:16px}.muted{color:#5b6b63}.neg{color:#b42318}
+    @media print{body{margin:12mm}button{display:none}}
+  </style></head><body>
+    <button onclick="print()" style="float:right;padding:8px 14px;font-size:14px">Imprimer / Enregistrer en PDF</button>
+    <h1>Inventaire de ${esc(invMonth(v.started_at))}</h1>
+    <p><b>${esc(r0?.name || "")}</b>${r0?.city ? " · " + esc(r0.city) : ""}</p>
+    <p class="muted">Validé le ${esc(new Date(v.closed_at).toLocaleString("fr-FR", { day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit" }))}${inv.names[v.closed_by] ? " par " + esc(inv.names[v.closed_by]) : ""} · Valeurs au prix d'achat</p>
+    <div class="box"><div><span class="muted">Valeur du stock</span><b>${esc(fe(s.value))}</b></div><div><span class="muted">Écart d'inventaire</span><b class="${s.gap < 0 ? "neg" : ""}">${esc(fe(s.gap))}</b></div><div><span class="muted">Produits</span><b>${rows.length}</b></div></div>
+    ${zones.map((zn) => { const zr = rows.filter((r) => r.zone_name === zn); const zt = zr.reduce((a, r) => a + (r.counted ?? r.expected) * (r.price || 0), 0);
+      return `<h2>${esc(zn)}</h2><table><thead><tr><th>Produit</th><th class="n">Quantité</th><th>Unité</th><th class="n">Prix unitaire</th><th class="n">Valeur</th></tr></thead><tbody>
+      ${zr.map((r) => { const qn = r.counted ?? r.expected; return `<tr><td>${esc(r.name)}${r.counted == null ? ' <span class="muted">(non compté)</span>' : ""}</td><td class="n">${esc(fq(qn))}</td><td>${esc(r.unit)}</td><td class="n">${r.price != null ? esc(fe(r.price)) : "—"}</td><td class="n">${r.price != null ? esc(fe(qn * r.price)) : "—"}</td></tr>`; }).join("")}
+      <tr class="tot"><td colspan="4">Total ${esc(zn)}</td><td class="n">${esc(fe(zt))}</td></tr></tbody></table>`; }).join("")}
+    <table style="margin-top:18px"><tbody><tr class="tot"><td>Valeur totale du stock</td><td class="n">${esc(fe(s.value))}</td></tr></tbody></table>
+    ${s.gaps.length ? `<h2>Écarts</h2><table><thead><tr><th>Produit</th><th class="n">Attendu</th><th class="n">Compté</th><th class="n">Écart</th><th class="n">Valeur</th></tr></thead><tbody>
+      ${s.gaps.map((r) => { const d = r.counted - r.expected; return `<tr><td>${esc(r.name)}</td><td class="n">${esc(fq(r.expected))} ${esc(r.unit)}</td><td class="n">${esc(fq(r.counted))} ${esc(r.unit)}</td><td class="n ${d < 0 ? "neg" : ""}">${d > 0 ? "+" : ""}${esc(fq(d))}</td><td class="n ${d < 0 ? "neg" : ""}">${r.price != null ? esc(fe(d * r.price)) : "—"}</td></tr>`; }).join("")}
+      <tr class="tot"><td colspan="4">Total des écarts</td><td class="n">${esc(fe(s.gap))}</td></tr></tbody></table>` : ""}
+    <p class="muted" style="margin-top:20px">Document généré par Kuizo.</p>
+  </body></html>`;
+  w.document.open(); w.document.write(html); w.document.close();
+  setTimeout(() => { try { w.focus(); w.print(); } catch {} }, 400);
 }
 
 function zonesForm(el) {
