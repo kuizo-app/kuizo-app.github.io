@@ -663,10 +663,10 @@ function productForm(el, p = null, prefill = {}) {
         <label class="field">Stock idéal<input id="pf-ideal" inputmode="decimal" value="${v.ideal_qty != null && Number(v.ideal_qty) > 0 ? esc(fmtQty(v.ideal_qty)) : ""}" placeholder="10"><span class="hint">Kuizo commande pour y remonter</span></label>
       </div>
       <div class="row2">
-        <label class="field">Fournisseur principal<select id="pf-supsel"><option value="">Aucun</option>${ord.suppliers.map((x) => `<option value="${esc(x.id)}" ${x.id === supId ? "selected" : ""}>${esc(x.name)}</option>`).join("")}<option value="__new" ${!supId && v.supplier ? "selected" : ""}>+ Nouveau fournisseur…</option></select></label>
+        <label class="field">Fournisseur principal<select id="pf-supsel"><option value="">Aucun</option>${ord.suppliers.slice().sort(byName).map((x) => `<option value="${esc(x.id)}" ${x.id === supId ? "selected" : ""}>${esc(x.name)}</option>`).join("")}<option value="__new" ${!supId && v.supplier ? "selected" : ""}>+ Nouveau fournisseur…</option></select></label>
         <label class="field">Prix d'achat (€ par unité)<input id="pf-price" inputmode="decimal" value="${v.price != null ? esc(String(v.price).replace(".", ",")) : ""}" placeholder="4,50"></label>
       </div>
-      <label class="field" id="pf-new-w" ${!supId && v.supplier ? "" : "hidden"}>Nom du nouveau fournisseur<input id="pf-new" maxlength="80" value="${esc(!supId && v.supplier ? v.supplier : "")}" placeholder="Metro, primeur du marché…"></label>
+      <label class="field" id="pf-new-w" ${!supId && v.supplier ? "" : "hidden"}>Nom du nouveau fournisseur<input id="pf-new" maxlength="80" list="sup-sugg" autocomplete="off" value="${esc(!supId && v.supplier ? v.supplier : "")}" placeholder="Metro, primeur du marché…"></label>${supplierDatalist()}
       <label class="field">Code-barres<input id="pf-bar" inputmode="numeric" maxlength="14" value="${esc(v.barcode || "")}" placeholder="Facultatif"></label>
       ${p ? "" : `<div class="row2">
         <label class="field">Quantité en stock<input id="pf-qty" inputmode="decimal" placeholder="0"></label>
@@ -878,7 +878,7 @@ function scanFlow(el) {
     if (scanner) { try { await scanner.stop(); } catch {} }
     close();
     const known = stock.products.find((p) => p.barcode === code);
-    if (known) return productDetail(el, known);
+    if (known) { toast(`${known.name} : indique la quantité reçue`); return inForm(el, known); }
     toast("Recherche du produit…");
     const info = await lookupBarcode(code);
     if (info?.name) toast("Produit trouvé, vérifie les infos"); else toast("Produit inconnu, complète les infos");
@@ -1068,7 +1068,7 @@ function drawOrderList(el, body) {
   body.querySelectorAll("[data-o]").forEach((b) => b.addEventListener("click", () => openOrder(el, b.dataset.o)));
   body.querySelector("#o-new")?.addEventListener("click", () => {
     if (!ord.suppliers.length) { ord.tab = "fournisseurs"; drawOrders(el); return toast("Ajoute d'abord un fournisseur"); }
-    sheet(`<h2>Nouvelle commande</h2><form class="stack" id="no"><label class="field">Fournisseur<select id="no-s">${ord.suppliers.map((s) => `<option value="${esc(s.id)}">${esc(s.name)}</option>`).join("")}</select></label><button class="btn primary">Créer la commande</button></form>`, (box, close) => {
+    sheet(`<h2>Nouvelle commande</h2><form class="stack" id="no"><label class="field">Fournisseur<select id="no-s">${ord.suppliers.slice().sort(byName).map((s) => `<option value="${esc(s.id)}">${esc(s.name)}</option>`).join("")}</select></label><button class="btn primary">Créer la commande</button></form>`, (box, close) => {
       box.querySelector("#no").addEventListener("submit", async (e) => {
         e.preventDefault();
         const sid = box.querySelector("#no-s").value;
@@ -1261,23 +1261,37 @@ function drawReceive(el, o) {
 }
 
 /* Fournisseurs */
+/* Grands fournisseurs de la restauration en France, proposés quand on tape un nom (on peut écrire n'importe quel autre) */
+const KNOWN_SUPPLIERS = [
+  ["C10", "boissons"], ["Distriboissons", "boissons"], ["EpiSaveurs", "épicerie"], ["France Boissons", "boissons"],
+  ["France Frais", "produits frais"], ["Metro", "cash & carry"], ["PassionFroid", "surgelés, viande, crèmerie"],
+  ["Promocash", "cash & carry"], ["Relais d'Or", "glaces"], ["Sysco France", "grossiste alimentaire"],
+  ["TerreAzur", "fruits, légumes, marée"], ["Transgourmet", "grossiste alimentaire"], ["Vivalya", "fruits et légumes"]
+];
+const supplierDatalist = () => `<datalist id="sup-sugg">${KNOWN_SUPPLIERS.filter(([n]) => !ord.suppliers.some((x) => x.name.toLowerCase() === n.toLowerCase())).map(([n, t]) => `<option value="${esc(n)}">${esc(t)}</option>`).join("")}</datalist>`;
+const byName = (a, b) => a.name.localeCompare(b.name, "fr", { sensitivity: "base" });
+
 function drawSuppliers(el, body) {
-  body.innerHTML = `<div class="o-bar"><button class="btn primary small" id="sp-add">+ Ajouter un fournisseur</button></div>` + (ord.suppliers.length
-    ? `<ul class="o-orders">${ord.suppliers.map((s) => { const n = ord.links.filter((l) => l.supplier_id === s.id).length; return `<li><button data-s="${esc(s.id)}">
+  const q = (ord.spq || "").trim().toLowerCase();
+  const list = ord.suppliers.slice().sort(byName).filter((s) => !q || [s.name, s.phone, s.email].some((x) => (x || "").toLowerCase().includes(q)));
+  body.innerHTML = `<div class="o-bar sp-tools"><input id="sp-q" type="search" placeholder="Rechercher un fournisseur" aria-label="Rechercher un fournisseur" value="${esc(ord.spq || "")}"><button class="btn primary small" id="sp-add">+ Ajouter un fournisseur</button></div>` + (ord.suppliers.length
+    ? (!list.length ? `<div class="card empty" style="padding:24px"><strong>Aucun fournisseur ne correspond</strong><button class="btn ghost small" id="sp-add-q">+ Ajouter « ${esc(ord.spq.trim())} »</button></div>` : `<ul class="o-orders">${list.map((s) => { const n = ord.links.filter((l) => l.supplier_id === s.id).length; return `<li><button data-s="${esc(s.id)}">
         <span class="sp-main"><span class="s-ph">${esc(s.name.charAt(0).toUpperCase())}</span><span><strong>${esc(s.name)}</strong><small>${esc([s.phone, s.email].filter(Boolean).join(" · ") || "Pas de contact")}</small><small>${esc([scheduleText(s), s.min_order ? "minimum " + fmtPrice(s.min_order) : ""].filter(Boolean).join(" · ") || "Jours de livraison non renseignés")}</small></span></span>
-        <span class="o-right"><small>${n} produit${n > 1 ? "s" : ""}</small></span></button></li>`; }).join("")}</ul>`
+        <span class="o-right"><small>${n} produit${n > 1 ? "s" : ""}</small></span></button></li>`; }).join("")}</ul>`)
     : `<div class="card empty" style="padding:28px"><strong>Aucun fournisseur</strong><span>Ajoute tes fournisseurs avec leur contact, leurs jours de livraison et l'heure limite pour commander.</span></div>`);
   body.querySelector("#sp-add").addEventListener("click", () => supplierForm(el));
+  body.querySelector("#sp-add-q")?.addEventListener("click", () => supplierForm(el, null, ord.spq.trim()));
+  body.querySelector("#sp-q").addEventListener("input", (e) => { ord.spq = e.target.value; const pos = e.target.selectionStart; drawSuppliers(el, body); const i = body.querySelector("#sp-q"); i.focus(); i.setSelectionRange(pos, pos); });
   body.querySelectorAll("[data-s]").forEach((b) => b.addEventListener("click", () => supplierDetail(el, supplierOf(b.dataset.s))));
 }
 
 async function refreshOrders(el) { try { await loadOrders(); } catch (e) { return toast(frError(e)); } drawOrders(el); }
 
-function supplierForm(el, s = null) {
+function supplierForm(el, s = null, typed = "") {
   const days = s?.delivery_days || [];
   sheet(`<h2>${s ? "Modifier le fournisseur" : "Nouveau fournisseur"}</h2>
     <form class="stack" id="sf">
-      <label class="field">Nom<input id="sf-name" maxlength="80" required value="${esc(s?.name || "")}" placeholder="Metro, Primeur du marché…"></label>
+      <label class="field">Nom<input id="sf-name" maxlength="80" required list="sup-sugg" autocomplete="off" value="${esc(s?.name || typed)}" placeholder="Tape un nom : Metro, Transgourmet, ton boucher…"><span class="hint">Les grands fournisseurs s'affichent quand tu tapes. Tu peux aussi écrire n'importe quel autre (ton primeur, ton boucher…).</span></label>${supplierDatalist()}
       <div class="row2">
         <label class="field">Téléphone<input id="sf-phone" type="tel" maxlength="20" value="${esc(s?.phone || "")}" placeholder="06 12 34 56 78"><span class="hint">Pour WhatsApp et SMS</span></label>
         <label class="field">E-mail<input id="sf-email" type="email" maxlength="120" value="${esc(s?.email || "")}" placeholder="commandes@…"></label>
@@ -1608,4 +1622,17 @@ sb.auth.onAuthStateChange((event, session) => {
   lastUser = uid;
   setTimeout(start, 0);
 });
+
+/* Mise à jour automatique : si une nouvelle version est en ligne, on recharge une fois */
+(async () => {
+  try {
+    const cur = (document.querySelector('script[src*="app.js"]')?.getAttribute("src").match(/v=(\d+)/) || [])[1];
+    const html = await (await fetch(location.pathname + "?nocache=" + Date.now(), { cache: "no-store" })).text();
+    const fresh = (html.match(/app\.js\?v=(\d+)/) || [])[1];
+    if (cur && fresh && fresh !== cur && sessionStorage.getItem("kz-upd") !== fresh) {
+      sessionStorage.setItem("kz-upd", fresh);
+      location.replace(location.pathname + "?v=" + fresh + location.hash);
+    }
+  } catch {}
+})();
 })();
