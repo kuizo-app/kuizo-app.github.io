@@ -797,3 +797,13 @@ select:focus{border-color:var(--bleu);outline:none;box-shadow:0 0 0 3px var(--bl
 .sf2-chips .chip:has(input:checked) small{color:#cfe8db}
 .sf2-chips .chip:has(input:focus-visible){box-shadow:0 0 0 3px var(--bleu-pale)}
 .sf2-chips .chip.off{opacity:.5;cursor:not-allowed}
+
+/* ---------- Logo toque et nom « kuizo » ---------- */
+.logo-mark{background:none!important;padding:0;overflow:hidden}
+.logo-mark svg{width:100%;height:100%;display:block}
+.wordmark,.sp-word{font-family:"Bricolage Grotesque",Manrope,system-ui,sans-serif;font-weight:800;letter-spacing:-.03em;text-transform:none}
+.sp-k{background:none!important;overflow:hidden}
+.sp-k svg{width:100%;height:100%;display:block}
+.side .logo-mark,.topbar .logo-mark{box-shadow:0 0 0 1.5px rgba(184,242,208,.35)}
+/* Aperçu du stock un peu serré sur les écrans moyens */
+@media(max-width:1200px) and (min-width:601px){.l-mock .q{display:none}.l-mock li{grid-template-columns:minmax(0,1fr) auto}}
