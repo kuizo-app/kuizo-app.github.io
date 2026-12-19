@@ -479,3 +479,52 @@ button,input,select{font:inherit;font-size:16px}
 .more-nav a[aria-current=page]{background:var(--menthe);color:var(--acier)}
 .more-nav svg{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .more-nav .soon{margin-left:auto;font-size:11px;background:var(--acier-clair);color:var(--acier);padding:2px 8px;border-radius:99px}
+
+/* ---------- Planning ---------- */
+.pl-nav .btn{min-width:44px}
+.pl-clock{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:16px;padding:16px 18px}
+.pl-clock div{display:grid;gap:2px}
+.pl-clock strong{font-size:17px}
+.pl-clock small{color:var(--gris);font-size:14px}
+.pl-clock .btn{min-width:130px}
+.pl-tools{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:12px}
+.pl-tools .hint{flex:1 1 260px;margin:0;font-size:13px}
+.pl-scroll{overflow-x:auto;background:var(--blanc);border:1px solid var(--trait);border-radius:var(--rayon)}
+.pl-grid{border-collapse:collapse;width:100%;min-width:900px}
+.pl-grid th,.pl-grid td{border-bottom:1px solid var(--acier-clair);border-left:1px solid var(--acier-clair);padding:8px;vertical-align:top;text-align:left}
+.pl-grid thead th{font-size:13px;color:var(--gris);font-weight:700;background:var(--fond)}
+.pl-grid tbody th{width:170px;border-left:0;background:var(--blanc);position:sticky;left:0;z-index:1}
+.pl-grid .today{background:#f0fbf4}
+.pl-grid thead th.today{color:var(--acier)}
+.pl-grid td{min-width:110px}
+.pl-who{display:grid;gap:3px;justify-items:start;background:none;border:0;padding:0;text-align:left;font:inherit;color:var(--texte);cursor:pointer}
+.pl-who:disabled{cursor:default}
+.pl-who small{color:var(--gris);font-size:12px}
+.pl-who .tag{font-size:11px}
+.pl-shift{display:block;width:100%;margin-bottom:4px;padding:6px 8px;border-radius:8px;border:0;background:var(--acier);color:#fff;font:inherit;font-size:13px;font-weight:700;text-align:left;cursor:pointer}
+.pl-shift:disabled{cursor:default}
+.pl-shift.warn{background:#c25a00}
+.pl-add{width:100%;min-height:30px;border-radius:8px;border:1.5px dashed var(--trait);background:none;color:var(--gris);font-size:18px;cursor:pointer}
+.pl-add:hover{border-color:var(--acier);color:var(--acier)}
+.pl-leave,.pl-ind{display:block;margin-bottom:4px;padding:3px 8px;border-radius:8px;font-size:12px;font-weight:700}
+.pl-leave{background:var(--bleu-pale);color:var(--corail-texte)}
+.pl-ind{background:repeating-linear-gradient(45deg,#f4f4f4,#f4f4f4 6px,#eaeaea 6px,#eaeaea 12px);color:var(--gris)}
+.pl-days{margin-bottom:10px}
+.pl-daylist{list-style:none;margin:0;padding:0;background:var(--blanc);border:1px solid var(--trait);border-radius:var(--rayon)}
+.pl-daylist li{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:10px;padding:12px;border-bottom:1px solid var(--acier-clair)}
+.pl-daylist li:last-child{border:0}
+.pl-tpls{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}
+.pl-req{list-style:none;margin:0;padding:0;display:grid;gap:10px}
+.pl-req li{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 12px;background:var(--fond);border-radius:12px;font-size:15px}
+.pl-table{width:100%;border-collapse:collapse;font-size:15px}
+.pl-table th,.pl-table td{text-align:left;padding:8px 4px;border-bottom:1px solid var(--acier-clair)}
+.pl-table th{font-size:13px;color:var(--gris)}
+.pl-table b.neg{color:var(--corail-texte)}
+.pl-mine{list-style:none;margin:0;padding:0;background:var(--blanc);border:1px solid var(--trait);border-radius:var(--rayon)}
+.pl-mine li{display:grid;grid-template-columns:120px minmax(0,1fr);gap:12px;align-items:center;padding:12px 14px;border-bottom:1px solid var(--acier-clair)}
+.pl-mine li:last-child{border:0}
+.pl-mine li.today{background:#f0fbf4}
+.pl-date{font-weight:700}
+.pl-what{display:grid;gap:4px}
+.pl-myshift{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+@media(max-width:600px){.pl-clock{flex-direction:column;align-items:stretch}.pl-mine li{grid-template-columns:1fr}}
