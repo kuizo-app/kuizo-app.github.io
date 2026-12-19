@@ -61,6 +61,8 @@ const handler = withSupabase({ auth: "user" }, async (req: Request, ctx) => {
     // Patron et cuisine seulement
     const { data: mem } = await user.from("members").select("role").eq("restaurant_id", rid).eq("user_id", uid).maybeSingle();
     if (!mem || !["patron", "cuisine"].includes(mem.role)) return json({ error: "L'IA est réservée au patron et à la cuisine." }, 403);
+    const { data: level } = await user.rpc("access_level", { r: rid });
+    if (level !== "pro") return json({ error: "L'IA est comprise dans la formule Pro (et pendant l'essai gratuit)." }, 403);
 
     // Plafond de 3 € par jour
     const day = parisDay();
