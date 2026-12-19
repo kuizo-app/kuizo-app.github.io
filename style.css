@@ -574,3 +574,27 @@ button,input,select{font:inherit;font-size:16px}
 .iv-total small{display:block;font-size:13px;font-weight:700}
 .iv-total small.neg{color:var(--rouge)}
 .iv-total small.pos{color:var(--vert)}
+
+/* ---------- Formules ---------- */
+.trial-bar{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin:16px clamp(16px,3vw,32px) 0;padding:10px 14px;border-radius:12px;background:var(--acier-clair);color:var(--acier);font-size:14px}
+.trial-bar a{font-weight:800;color:var(--acier)}
+.pl-period{display:inline-flex;gap:4px;padding:4px;border-radius:12px;background:var(--fond);justify-self:start}
+.pl-period button{border:0;background:none;padding:8px 12px;border-radius:9px;font:inherit;font-weight:700;color:var(--gris);cursor:pointer;display:inline-flex;gap:6px;align-items:center}
+.pl-period button[aria-pressed="true"]{background:var(--blanc);color:var(--texte);box-shadow:0 1px 4px rgba(0,0,0,.08)}
+.plan-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:12px}
+.plan-card{display:grid;gap:10px;align-content:start;padding:16px;border:1.5px solid var(--trait);border-radius:14px;background:var(--blanc)}
+.plan-card.best{border-color:var(--acier)}
+.plan-card h4{margin:0;font-size:18px;display:flex;align-items:center;gap:8px}
+.plan-price{margin:0;display:flex;align-items:baseline;gap:6px}
+.plan-price strong{font-size:30px}
+.plan-price span{color:var(--gris);font-size:14px}
+.l-sub{color:var(--gris);margin:-6px 0 18px}
+.l-plans{max-width:720px}
+.legal-links{display:flex;gap:14px;flex-wrap:wrap}
+.legal-links a{color:inherit}
+.legal{min-height:100vh;background:var(--fond)}
+.legal-in{max-width:760px;margin:0 auto;padding:24px max(5vw,16px) 60px;line-height:1.6}
+.legal-in h1{font-size:clamp(26px,4vw,36px);margin-bottom:18px}
+.legal-in h2{font-size:19px;margin:26px 0 6px}
+.legal-in p{margin:0 0 10px}
+.legal-in mark{background:#fff1e0;color:#9a4d00;padding:0 4px;border-radius:4px}
