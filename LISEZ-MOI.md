@@ -20,6 +20,8 @@ Site : https://kuizo-app.github.io/
 - `schema-accueil.sql` : étape 6, plat du jour du midi
 - `schema-ia.sql` : étape 7, ce que coûte l'IA et l'entrée des factures lues
 - `schema-formules.sql` : étape 8, l'essai de 14 jours, les formules Essentiel et Pro, et le paiement
+- `schema-fournisseurs.sql` : fiche contact des fournisseurs (nom du contact, notes)
+- `schema-demo.sql` : le resto démo complet (équipe, planning, pointages, fiches, plat du jour)
 - `fonction-kuizo-paiement.ts` et `fonction-kuizo-stripe.ts` : les fonctions Supabase du paiement Stripe (secrets `STRIPE_SECRET_KEY` et `STRIPE_WEBHOOK_SECRET`)
 - `fonction-kuizo-ia.ts` : la fonction Supabase « kuizo-ia » (Edge Functions) qui parle à l'IA. Sa clé est un secret Supabase `ANTHROPIC_API_KEY`, jamais dans les fichiers
 
