@@ -13,7 +13,11 @@ Site : https://kuizo-app.github.io/
 - `schema.sql` : la base de données et ses règles de sécurité, à lancer dans Supabase > SQL Editor
 - `schema-stock.sql` : étape 2, le stock (à lancer après `schema.sql`)
 - `schema-commandes.sql` : étape 3, fournisseurs et commandes (à lancer après `schema-stock.sql`)
-- `schema-admin.sql` : outils réservés (resto démo, codes gratuits à vie), à lancer en dernier
+- `schema-admin.sql` : outils réservés (resto démo, codes gratuits à vie)
+- `schema-postes.sql` : les postes de l'équipe (cuisinier, serveur, autre)
+- `schema-fiches.sql` : étape 4, fiches techniques et coûts
+- `schema-planning.sql` : étape 5, planning, dispos, congés, échanges, pointage
+- `schema-accueil.sql` : étape 6, plat du jour du midi
 
 Ne mets jamais la clé « secret » ou « service_role » de Supabase dans ces fichiers.
 
@@ -25,6 +29,11 @@ Ne mets jamais la clé « secret » ou « service_role » de Supabase dans ces f
 4. Ajout de toute l'équipe d'un coup (prénom, e-mail, rôle), avec un message à envoyer par SMS ou WhatsApp
 5. Rôles Patron, Cuisine et Salle : chacun voit seulement ce qui le concerne
 6. Page Équipe : inviter, changer un rôle, retirer quelqu'un
+7. Stock : produits, scan du code-barres, dates de péremption, alertes
+8. Fournisseurs et commandes : panier à racheter, envoi par WhatsApp, SMS ou e-mail, réception, dépenses
+9. Fiches techniques : coût de chaque plat, sous-recettes, objectif de coût matière
+10. Planning : semaine, services types, contrats, dispos, congés, échanges, pointage
+11. Accueil : qui travaille aujourd'hui, à valider, chiffres du patron, plat du jour du midi proposé par Kuizo
 
 ## Réglages Supabase
 
@@ -37,4 +46,4 @@ Après une modification, augmente le numéro `?v=` dans `index.html` (par exempl
 
 ## Prochaine étape
 
-Étape 2 : le stock (saisie à la main, scan du code-barres, dates de péremption, alertes).
+Étape 7 : l'IA (lecture des factures en photo, plat du jour avec les restes).
