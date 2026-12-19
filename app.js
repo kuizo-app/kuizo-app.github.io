@@ -45,7 +45,7 @@ const svg = (name) => `<svg viewBox="0 0 24 24" aria-hidden="true">${icons[name]
 const PAGES = [
   { id: "accueil", label: "Accueil", icon: "home", roles: ["patron", "cuisine", "salle"] },
   { id: "stock", label: "Stock", icon: "box", roles: ["patron", "cuisine"], text: "Ajoute tes produits à la main ou en scannant le code-barres, suis les dates de péremption et reçois une alerte avant qu'un produit manque." },
-  { id: "commandes", label: "Commandes", icon: "truck", roles: ["patron", "cuisine"], soon: "Étape 3", text: "Kuizo prépare la commande de chaque fournisseur avec ce qu'il faut racheter. Le chef valide, la commande part par e-mail." },
+  { id: "commandes", label: "Commandes", icon: "truck", roles: ["patron", "cuisine"], text: "Kuizo prépare la commande de chaque fournisseur avec ce qu'il faut racheter, tu l'envoies par WhatsApp, SMS ou e-mail, et la livraison entre dans le stock." },
   { id: "fiches", label: "Fiches techniques", short: "Fiches", icon: "book", roles: ["patron", "cuisine"], soon: "Étape 4", text: "Entre tes recettes : Kuizo calcule le coût de chaque portion, ta marge, et te prévient quand un prix d'achat la fait baisser." },
   { id: "planning", label: "Planning", icon: "cal", roles: ["patron", "cuisine", "salle"], soon: "Étape 5", text: "Le planning de la semaine, les dispos de chacun, les échanges de services et le pointage, avec des alertes sur les heures." },
   { id: "equipe", label: "Équipe", icon: "team", roles: ["patron"] },
@@ -160,11 +160,12 @@ async function loadMemberships() {
   const joined = await sb.rpc("accept_invitations");
   if (joined.data > 0) toast(joined.data > 1 ? "Tu as rejoint tes restaurants" : "Tu as rejoint ton restaurant");
   const { data, error } = await sb.from("members")
-    .select("restaurant_id, role, display_name, restaurants(id, name, city, owner_id)")
+    .select("restaurant_id, role, display_name, restaurants(id, name, city, owner_id, plan, is_demo)")
     .eq("user_id", state.session.user.id)
     .order("created_at");
   if (error) throw error;
   state.memberships = data || [];
+  const adm = await sb.rpc("is_kuizo_admin"); state.admin = adm.data === true;
   let saved = null;
   try { saved = localStorage.getItem("kuizo.rid"); } catch {}
   state.rid = state.memberships.some((m) => m.restaurant_id === saved) ? saved : state.memberships[0]?.restaurant_id || null;
@@ -225,7 +226,8 @@ function renderShell() {
   const m = me();
   const picker = state.memberships.length > 1
     ? `<select id="pick" aria-label="Changer de restaurant">${state.memberships.map((x) => `<option value="${esc(x.restaurant_id)}" ${x.restaurant_id === state.rid ? "selected" : ""}>${esc(x.restaurants?.name)}</option>`).join("")}</select>` : "";
-  const mobileNav = allowed.filter((p) => ["accueil", "stock", "planning", "equipe", "reglages"].includes(p.id));
+  const mobileNav = allowed.filter((p) => ["accueil", "stock", "commandes", "planning", "equipe", "reglages"].includes(p.id)).slice(0, 5);
+  const gear = !mobileNav.some((p) => p.id === "reglages") ? `<a class="top-gear" href="#reglages" aria-label="Réglages">${svg("gear")}</a>` : "";
   $app.innerHTML = `<div class="shell">
     <aside class="side">
       <div class="brand"><div class="logo-mark">K</div>Kuizo</div>
@@ -237,12 +239,27 @@ function renderShell() {
       </div>
     </aside>
     <div>
-      <header class="topbar"><div class="logo-mark">K</div><strong>${esc(resto()?.name)}</strong>${picker.replace('id="pick"', 'id="pick-m"')}</header>
+      <header class="topbar"><div class="logo-mark">K</div><strong>${esc(resto()?.name)}</strong>${picker.replace('id="pick"', 'id="pick-m"')}${gear}</header>
+      ${resto()?.is_demo && state.admin ? `<div class="demo-bar"><span><b>Resto démo</b> · Voir comme</span><span class="demo-roles">${["patron", "cuisine", "salle"].map((r) => `<button data-role="${r}" aria-pressed="${m.role === r}">${ROLES[r]}</button>`).join("")}</span><button class="demo-reset" id="demo-reset">Remettre à zéro</button></div>` : ""}
       <main class="main" id="page"></main>
     </div>
     <nav class="bottom">${mobileNav.map((p) => `<a href="#${p.id}" ${p.id === page.id ? 'aria-current="page"' : ""}>${svg(p.icon)}${p.short || p.label}</a>`).join("")}</nav>
   </div>`;
   document.getElementById("logout").addEventListener("click", () => sb.auth.signOut());
+  document.querySelectorAll(".demo-roles [data-role]").forEach((b) => b.addEventListener("click", async () => {
+    if (b.dataset.role === myRole()) return;
+    const { error } = await sb.rpc("demo_set_role", { p_restaurant: state.rid, p_role: b.dataset.role });
+    if (error) return toast(frError(error));
+    await loadMemberships(); toast(`Tu vois maintenant Kuizo comme : ${ROLES[myRole()]}`); renderShell();
+  }));
+  document.getElementById("demo-reset")?.addEventListener("click", async (e) => {
+    const b = e.currentTarget;
+    if (b.dataset.ok !== "1") { b.dataset.ok = "1"; b.textContent = "Tout effacer et recharger ?"; return; }
+    b.disabled = true;
+    const { error } = await sb.rpc("demo_reset", { p_restaurant: state.rid });
+    if (error) { b.disabled = false; return toast(frError(error)); }
+    toast("Données de démo rechargées"); renderShell();
+  });
   ["pick", "pick-m"].forEach((id) => document.getElementById(id)?.addEventListener("change", (e) => {
     state.rid = e.target.value;
     try { localStorage.setItem("kuizo.rid", state.rid); } catch {}
@@ -254,6 +271,7 @@ function renderShell() {
 async function renderPage(page) {
   const el = document.getElementById("page");
   if (page.id === "stock") return renderStock(el);
+  if (page.id === "commandes") return renderOrders(el);
   if (page.soon) return renderSoon(el, page);
   if (page.id === "accueil") return renderHome(el);
   if (page.id === "equipe") return renderTeam(el);
@@ -271,17 +289,19 @@ async function renderHome(el) {
     <section class="hello"><p>${esc(today.charAt(0).toUpperCase() + today.slice(1))}</p><h1>${hi} ${esc(m.display_name)}</h1><p>${esc(resto()?.name)}${resto()?.city ? " · " + esc(resto().city) : ""}</p></section>
     <div class="grid2">
       ${m.role !== "salle" ? `<div class="card stack"><h3>Stock</h3><div id="h-stock" class="hint">Chargement…</div><a class="btn ghost" href="#stock">Ouvrir le stock</a></div>` : ""}
+      ${m.role !== "salle" ? `<div class="card stack"><h3>Commandes</h3><div id="h-orders" class="hint">Chargement…</div><a class="btn ghost" href="#commandes">Ouvrir les commandes</a></div>` : ""}
       <div class="card stack"><h3>Qui travaille aujourd'hui</h3><div class="empty"><strong>Le planning arrive à l'étape 5</strong><span>Tu verras ici l'équipe du jour, avec qui a déjà pointé.</span></div></div>
       <div class="card stack"><h3>Plat du jour</h3><div class="empty"><strong>Bientôt proposé par l'IA</strong><span>Kuizo te suggérera des plats avec ce qu'il te reste en stock.</span></div></div>
       ${m.role === "patron" ? `<div class="card stack"><h3>Ton équipe</h3><div id="h-team" class="hint">Chargement…</div><a class="btn ghost" href="#equipe">Gérer l'équipe</a></div>` : ""}
-      <div class="card stack"><h3>Kuizo se construit</h3><ul class="steps">${steps.map((s, i) => `<li class="${i <= 1 ? "done" : i === 2 ? "now" : ""}"><span class="dot">${i <= 1 ? svg("check").replace("<svg", '<svg width="14" height="14" stroke="currentColor" fill="none" stroke-width="3"') : i + 1}</span><span>${s}</span></li>`).join("")}</ul></div>
+      <div class="card stack"><h3>Kuizo se construit</h3><ul class="steps">${steps.map((s, i) => `<li class="${i <= 2 ? "done" : i === 3 ? "now" : ""}"><span class="dot">${i <= 2 ? svg("check").replace("<svg", '<svg width="14" height="14" stroke="currentColor" fill="none" stroke-width="3"') : i + 1}</span><span>${s}</span></li>`).join("")}</ul></div>
     </div>`;
   if (m.role !== "salle") {
-    loadStock().then(() => {
+    loadOrders().catch(() => loadStock()).then(() => {
+      homeOrders();
       const box = document.getElementById("h-stock"); if (!box) return;
       const { soon, low } = stockAlerts();
       box.innerHTML = !stock.products.length ? "Aucun produit pour l'instant." : !soon.length && !low.length ? `<span class="tag ok">Tout est en ordre</span> ${stock.products.length} produits suivis.`
-        : `<ul class="h-alerts">${soon.slice(0, 4).map((p) => `<li><span>${esc(p.name)}</span>${statusTag(p)}</li>`).join("")}${low.slice(0, 4).map((p) => `<li><span>${esc(p.name)}</span><span class="tag bad">${esc(fmtQty(p.total))} / ${esc(fmtQty(p.min_qty))} ${esc(p.unit)}</span></li>`).join("")}</ul>`;
+        : `<ul class="h-alerts">${soon.slice(0, 4).map((p) => `<li><span>${esc(p.name)}</span>${statusTag(p)}</li>`).join("")}${low.filter((p) => !soon.includes(p)).slice(0, 4).map((p) => `<li><span>${esc(p.name)}</span><span class="tag bad">${esc(fmtQty(p.total))} / ${esc(fmtQty(p.min_qty))} ${esc(p.unit)}</span></li>`).join("")}</ul>`;
     }).catch(() => { const box = document.getElementById("h-stock"); if (box) box.textContent = "Impossible de charger le stock."; });
   }
   if (m.role === "patron") {
@@ -400,7 +420,22 @@ function renderSettings(el, msg = "") {
         <label class="field">Ville<input id="s-city" maxlength="80" value="${esc(r?.city || "")}"></label>
         <button class="btn primary">Enregistrer</button>
       </form>
-      <div class="card stack"><h3>Un autre établissement ?</h3><p class="hint" style="margin:0">Crée un deuxième restaurant. Tu passeras de l'un à l'autre en haut du menu.</p><button class="btn ghost" id="s-new">Créer un restaurant</button></div>` : ""}
+      <div class="card stack"><h3>Un autre établissement ?</h3><p class="hint" style="margin:0">Crée un deuxième restaurant. Tu passeras de l'un à l'autre en haut du menu.</p><button class="btn ghost" id="s-new">Créer un restaurant</button></div>
+      <form class="card stack" id="f-code">
+        <h3>Ta formule</h3>
+        ${r?.plan === "gratuit" ? `<p style="margin:0"><span class="tag ok">Gratuit à vie</span></p><p class="hint" style="margin:0">${esc(r?.name)} ne paiera jamais Kuizo.</p>`
+          : `<p class="hint" style="margin:0">Essai gratuit. Les prix arriveront plus tard. Si on t'a donné un code, entre-le ici.</p>
+        <label class="field">Code<input id="s-code" maxlength="40" autocomplete="off" autocapitalize="characters" placeholder="KUIZO-XXXX-XXXX-XXXX"></label>
+        <button class="btn primary">Valider le code</button>`}
+      </form>` : ""}
+      ${state.admin ? `<div class="card stack admin-card" id="admin">
+        <h3>Outils Kuizo <span class="tag info">toi seul</span></h3>
+        <p class="hint" style="margin:0">Un resto démo rempli de fausses données, où tu peux changer de rôle et tout remettre à zéro.</p>
+        <button class="btn ghost" id="a-demo">Créer un resto démo</button>
+        <h3 style="margin-top:6px">Codes gratuits à vie</h3>
+        <form class="o-addp" id="a-code"><input id="a-note" maxlength="80" placeholder="Pour qui ? (facultatif)" aria-label="Pour qui"><input id="a-uses" inputmode="numeric" value="1" aria-label="Nombre d'utilisations" title="Nombre de restos qui peuvent l'utiliser"><button class="btn primary small">Créer un code</button></form>
+        <ul class="pd-hist" id="a-codes"><li class="hint">Chargement…</li></ul>
+      </div>` : ""}
     </div>${msg}`;
   document.getElementById("f-me").addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -415,6 +450,48 @@ function renderSettings(el, msg = "") {
     toast("Restaurant enregistré"); await loadMemberships(); renderShell();
   });
   document.getElementById("s-new")?.addEventListener("click", () => renderOnboard());
+  document.getElementById("f-code")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const c = document.getElementById("s-code")?.value.trim();
+    if (!c) return;
+    const { error } = await sb.rpc("redeem_code", { p_restaurant: state.rid, p_code: c });
+    if (error) return toast(frError(error));
+    toast("Code validé : gratuit à vie !"); await loadMemberships(); renderShell();
+  });
+  if (state.admin) {
+    const drawCodes = async () => {
+      const box = document.getElementById("a-codes"); if (!box) return;
+      const { data, error } = await sb.rpc("list_access_codes");
+      if (error) { box.innerHTML = `<li class="error">${esc(frError(error))}</li>`; return; }
+      box.innerHTML = data.length ? data.map((c) => `<li><span><code class="a-code">${esc(c.code)}</code><br><small class="hint">${esc(c.note || "")}${c.note ? " · " : ""}utilisé ${c.uses}/${c.max_uses}</small></span><span class="btns"><button class="btn ghost small" data-copy="${esc(c.code)}">Copier</button><button class="o-del" data-del="${esc(c.code)}" aria-label="Supprimer le code">×</button></span></li>`).join("") : `<li class="hint">Aucun code pour l'instant.</li>`;
+      box.querySelectorAll("[data-copy]").forEach((b) => b.addEventListener("click", async () => { try { await navigator.clipboard.writeText(b.dataset.copy); toast("Code copié"); } catch { toast(b.dataset.copy); } }));
+      box.querySelectorAll("[data-del]").forEach((b) => b.addEventListener("click", async () => {
+        if (b.dataset.ok !== "1") { b.dataset.ok = "1"; b.textContent = "?"; return; }
+        const r = await sb.rpc("delete_access_code", { p_code: b.dataset.del });
+        if (r.error) return toast(frError(r.error));
+        drawCodes();
+      }));
+    };
+    drawCodes();
+    document.getElementById("a-code").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const uses = parseInt(document.getElementById("a-uses").value, 10) || 1;
+      const { data, error } = await sb.rpc("create_access_code", { p_uses: uses, p_note: document.getElementById("a-note").value.trim() || null });
+      if (error) return toast(frError(error));
+      document.getElementById("a-note").value = "";
+      try { await navigator.clipboard.writeText(data); toast(`Code créé et copié : ${data}`); } catch { toast(`Code créé : ${data}`); }
+      drawCodes();
+    });
+    document.getElementById("a-demo").addEventListener("click", async (e) => {
+      e.currentTarget.disabled = true;
+      const { data, error } = await sb.rpc("create_demo_restaurant");
+      if (error) { e.currentTarget.disabled = false; return toast(frError(error)); }
+      state.rid = data;
+      try { localStorage.setItem("kuizo.rid", data); } catch {}
+      await loadMemberships(); state.rid = data;
+      toast("Resto démo créé"); location.hash = "#accueil"; renderShell();
+    });
+  }
 }
 
 /* ---------- Stock ---------- */
@@ -428,13 +505,16 @@ const fmtDate = (iso) => { const [y, m, d] = iso.split("-").map(Number); return 
 const num = (v) => { const n = parseFloat(String(v).replace(",", ".")); return isFinite(n) ? n : NaN; };
 
 async function loadStock() {
-  const [z, p, l, t] = await Promise.all([
+  const [z, p, l, t, s, ps] = await Promise.all([
     sb.from("zones").select("id, name, position").eq("restaurant_id", state.rid).order("position").order("created_at"),
     sb.from("products").select("*").eq("restaurant_id", state.rid).order("name"),
     sb.from("lots").select("id, product_id, qty, dlc, created_at").eq("restaurant_id", state.rid),
-    sb.from("members").select("user_id, display_name").eq("restaurant_id", state.rid)
+    sb.from("members").select("user_id, display_name").eq("restaurant_id", state.rid),
+    sb.from("suppliers").select("*").eq("restaurant_id", state.rid).order("name"),
+    sb.from("product_suppliers").select("product_id, supplier_id, price").eq("restaurant_id", state.rid)
   ]);
   if (!t.error) state.team = t.data;
+  ord.suppliers = s.error ? [] : s.data; ord.links = ps.error ? [] : ps.data;
   for (const r of [z, p, l]) if (r.error) throw r.error;
   stock.zones = z.data; stock.lots = l.data;
   stock.products = p.data.map((pr) => {
@@ -532,6 +612,7 @@ async function refresh(el) { await loadStock(); drawStock(el); }
 
 function productForm(el, p = null, prefill = {}) {
   const v = { ...(p || {}), ...prefill };
+  const supId = v.supplier_id || ord.suppliers.find((x) => v.supplier && x.name.toLowerCase() === String(v.supplier).trim().toLowerCase())?.id || "";
   const zoneOpts = `<option value="">Sans zone</option>` + stock.zones.map((z) => `<option value="${esc(z.id)}" ${(v.zone_id || (stock.zone !== "all" && stock.zone !== "none" ? stock.zone : "")) === z.id ? "selected" : ""}>${esc(z.name)}</option>`).join("");
   sheet(`<h2>${p ? "Modifier le produit" : "Nouveau produit"}</h2>
     ${v.image_url ? `<img class="pf-img" src="${esc(v.image_url)}" alt="">` : ""}
@@ -543,9 +624,13 @@ function productForm(el, p = null, prefill = {}) {
       </div>
       <div class="row2">
         <label class="field">Seuil d'alerte<input id="pf-min" inputmode="decimal" value="${v.min_qty != null && Number(v.min_qty) > 0 ? esc(fmtQty(v.min_qty)) : ""}" placeholder="2"><span class="hint">Alerte quand il en reste moins</span></label>
+        <label class="field">Stock idéal<input id="pf-ideal" inputmode="decimal" value="${v.ideal_qty != null && Number(v.ideal_qty) > 0 ? esc(fmtQty(v.ideal_qty)) : ""}" placeholder="10"><span class="hint">Kuizo commande pour y remonter</span></label>
+      </div>
+      <div class="row2">
+        <label class="field">Fournisseur principal<select id="pf-supsel"><option value="">Aucun</option>${ord.suppliers.map((x) => `<option value="${esc(x.id)}" ${x.id === supId ? "selected" : ""}>${esc(x.name)}</option>`).join("")}<option value="__new" ${!supId && v.supplier ? "selected" : ""}>+ Nouveau fournisseur…</option></select></label>
         <label class="field">Prix d'achat (€ par unité)<input id="pf-price" inputmode="decimal" value="${v.price != null ? esc(String(v.price).replace(".", ",")) : ""}" placeholder="4,50"></label>
       </div>
-      <label class="field">Fournisseur<input id="pf-sup" maxlength="80" value="${esc(v.supplier || "")}" placeholder="Metro, primeur du marché…"></label>
+      <label class="field" id="pf-new-w" ${!supId && v.supplier ? "" : "hidden"}>Nom du nouveau fournisseur<input id="pf-new" maxlength="80" value="${esc(!supId && v.supplier ? v.supplier : "")}" placeholder="Metro, primeur du marché…"></label>
       <label class="field">Code-barres<input id="pf-bar" inputmode="numeric" maxlength="14" value="${esc(v.barcode || "")}" placeholder="Facultatif"></label>
       ${p ? "" : `<div class="row2">
         <label class="field">Quantité en stock<input id="pf-qty" inputmode="decimal" placeholder="0"></label>
@@ -554,6 +639,8 @@ function productForm(el, p = null, prefill = {}) {
       <p id="pf-msg"></p>
       <div class="btns"><button class="btn primary">${p ? "Enregistrer" : "Ajouter"}</button>${p ? `<button type="button" class="btn danger" id="pf-del">Supprimer le produit</button>` : ""}</div>
     </form>`, (box, close) => {
+    const selSup = box.querySelector("#pf-supsel");
+    selSup.addEventListener("change", () => { box.querySelector("#pf-new-w").hidden = selSup.value !== "__new"; if (selSup.value === "__new") box.querySelector("#pf-new").focus(); });
     box.querySelector("#pf").addEventListener("submit", async (e) => {
       e.preventDefault();
       const msg = box.querySelector("#pf-msg");
@@ -564,17 +651,35 @@ function productForm(el, p = null, prefill = {}) {
         unit: box.querySelector("#pf-unit").value,
         min_qty: min ? num(min) : 0,
         price: price ? num(price) : null,
-        supplier: box.querySelector("#pf-sup").value.trim() || null,
+        ideal_qty: box.querySelector("#pf-ideal").value.trim() ? num(box.querySelector("#pf-ideal").value) : null,
         barcode: bar || null,
         image_url: v.image_url && /^https:\/\//.test(v.image_url) ? v.image_url : null
       };
-      if (isNaN(row.min_qty) || (row.price !== null && isNaN(row.price))) { msg.className = "error"; msg.textContent = "Le seuil et le prix doivent être des nombres."; return; }
+      if (isNaN(row.min_qty) || (row.price !== null && isNaN(row.price)) || (row.ideal_qty !== null && isNaN(row.ideal_qty))) { msg.className = "error"; msg.textContent = "Le seuil, le stock idéal et le prix doivent être des nombres."; return; }
       if (row.barcode && !/^[0-9]{6,14}$/.test(row.barcode)) { msg.className = "error"; msg.textContent = "Le code-barres ne doit contenir que des chiffres."; return; }
       const btn = box.querySelector(".btn.primary"); btn.disabled = true;
+      let sid = selSup.value, sname = null;
+      if (sid === "__new") {
+        sname = box.querySelector("#pf-new").value.trim();
+        if (!sname) { btn.disabled = false; msg.className = "error"; msg.textContent = "Indique le nom du nouveau fournisseur."; return; }
+        const ex = ord.suppliers.find((x) => x.name.toLowerCase() === sname.toLowerCase());
+        if (ex) sid = ex.id;
+        else {
+          const rs = await sb.from("suppliers").insert({ restaurant_id: state.rid, name: sname }).select().single();
+          if (rs.error) { btn.disabled = false; msg.className = "error"; msg.textContent = frError(rs.error); return; }
+          sid = rs.data.id; ord.suppliers.push(rs.data);
+        }
+      }
+      row.supplier_id = sid || null;
+      row.supplier = sid ? supplierOf(sid)?.name || sname : null;
       let res;
       if (p) res = await sb.from("products").update(row).eq("id", p.id).select().single();
       else res = await sb.from("products").insert({ ...row, restaurant_id: state.rid }).select().single();
       if (res.error) { btn.disabled = false; msg.className = "error"; msg.textContent = /products_resto_barcode/.test(res.error.message) ? "Un produit a déjà ce code-barres." : frError(res.error); return; }
+      if (sid) {
+        const rl = await sb.from("product_suppliers").upsert({ restaurant_id: state.rid, product_id: res.data.id, supplier_id: sid, price: row.price }, { onConflict: "product_id,supplier_id" });
+        if (rl.error) toast(frError(rl.error));
+      }
       if (!p) {
         const q = num(box.querySelector("#pf-qty").value), dlc = box.querySelector("#pf-dlc").value || null;
         if (q > 0) { const r = await sb.rpc("stock_in", { p_product: res.data.id, p_qty: q, p_dlc: dlc }); if (r.error) toast(frError(r.error)); }
@@ -634,6 +739,7 @@ async function productDetail(el, p) {
   sheet(`<div class="pd-head">${p.image_url ? `<img src="${esc(p.image_url)}" alt="">` : ""}<div><h2>${esc(p.name)}</h2><p class="hint" style="margin:0">${esc([stock.zones.find((z) => z.id === p.zone_id)?.name, p.supplier, p.price != null ? fmtPrice(p.price) + " / " + p.unit : null].filter(Boolean).join(" · "))}</p></div></div>
     <div class="pd-big"><b>${esc(fmtQty(p.total))}</b> ${esc(p.unit)} ${statusTag(p)}</div>
     <div class="btns"><button class="btn primary small" id="pd-in">+ Entrée</button><button class="btn ghost small" id="pd-use">J'ai utilisé</button><button class="btn ghost small" id="pd-edit">Modifier</button></div>
+    ${productSuppliers(p).length ? `<h3>Fournisseurs</h3><ul class="pd-lots">${productSuppliers(p).map((x) => `<li><span>${esc(x.name)}${p.supplier_id === x.id ? ' <span class="tag ok">principal</span>' : ""}</span><span>${linkPrice(p, x.id) != null ? esc(fmtPrice(linkPrice(p, x.id))) + " / " + esc(p.unit) : "Prix non renseigné"}</span></li>`).join("")}</ul>` : ""}
     <h3>Lots en stock</h3>
     ${p.lots.length ? `<ul class="pd-lots">${p.lots.map((l) => `<li><span>${esc(fmtQty(l.qty))} ${esc(p.unit)}</span><span>${l.dlc ? `DLC ${esc(fmtDate(l.dlc))}` : "Sans date"}</span><button class="btn danger small" data-lot="${esc(l.id)}">Jeter</button></li>`).join("")}</ul>` : `<p class="hint">Plus rien en stock.</p>`}
     <h3>Historique</h3><ul class="pd-hist" id="pd-hist"><li class="hint">Chargement…</li></ul>`, (box, close) => {
@@ -754,6 +860,528 @@ function scanFlow(el) {
     }).catch((e) => { const r = box.querySelector("#qr-reader"); if (r) r.innerHTML = `<p class="error">${esc(/Permission|NotAllowed/i.test(String(e)) ? "L'appareil photo est bloqué. Autorise-le dans les réglages du navigateur, ou tape le code ci-dessous." : /NotFound|no camera/i.test(String(e)) ? "Pas d'appareil photo trouvé. Tape le code ci-dessous." : (e.message || String(e)))}</p>`; });
     return () => { done = true; if (scanner) scanner.stop().catch(() => {}); };
   });
+}
+
+/* ---------- Commandes et fournisseurs ---------- */
+const DAYS = ["", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"];
+const DAYS_S = ["", "Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim"];
+const STATUS = { brouillon: ["Brouillon", "warn"], envoyee: ["Envoyée", "info"], recue: ["Reçue", "ok"], annulee: ["Annulée", "bad"] };
+const ord = { tab: "acommander", suppliers: [], links: [], orders: [], changes: [], pick: {}, qty: {}, off: {}, month: null };
+const isoDay = (d) => d.getDay() || 7;
+const fmtTime = (d) => `${d.getHours()} h${d.getMinutes() ? " " + String(d.getMinutes()).padStart(2, "0") : ""}`;
+function relDay(d) {
+  const t = new Date(), a = new Date(t.getFullYear(), t.getMonth(), t.getDate()), b = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  const n = Math.round((b - a) / 86400000);
+  if (n === 0) return "aujourd'hui";
+  if (n === 1) return "demain";
+  return d.toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "short" });
+}
+const supplierOf = (id) => ord.suppliers.find((s) => s.id === id);
+const prod = (id) => stock.products.find((p) => p.id === id);
+const memberName = (uid) => (state.team || []).find((m) => m.user_id === uid)?.display_name || "";
+function linkPrice(p, sid) {
+  const l = ord.links.find((x) => x.product_id === p.id && x.supplier_id === sid);
+  if (l && l.price != null) return Number(l.price);
+  return p.supplier_id === sid && p.price != null ? Number(p.price) : null;
+}
+const productSuppliers = (p) => ord.links.filter((l) => l.product_id === p.id).map((l) => supplierOf(l.supplier_id)).filter(Boolean);
+const roundQty = (q, unit) => ["pièce", "botte", "boîte", "bouteille", "g", "cl"].includes(unit) ? Math.ceil(q - 1e-9) : Math.ceil(q * 10 - 1e-9) / 10;
+function suggestQty(p) {
+  const target = Number(p.ideal_qty) > 0 ? Number(p.ideal_qty) : Number(p.min_qty) * 2;
+  return Math.max(roundQty(target - p.total, p.unit), roundQty(Number(p.min_qty) - p.total, p.unit), 0);
+}
+const toBuy = () => stock.products.filter((p) => Number(p.min_qty) > 0 && p.total < Number(p.min_qty));
+const openOrders = () => ord.orders.filter((o) => o.status === "brouillon" || o.status === "envoyee");
+const inOrder = (pid) => openOrders().find((o) => o.order_lines.some((l) => l.product_id === pid));
+const orderTotal = (o) => o.status === "recue" ? Number(o.total || 0) : o.order_lines.reduce((t, l) => t + Number(l.qty) * Number(l.unit_price || 0), 0);
+
+/* Prochaine livraison possible et heure limite pour commander */
+function nextDelivery(s, now = new Date()) {
+  if (!s || !s.delivery_days?.length) return null;
+  const [hh, mm] = (s.cutoff_time || "23:59").split(":").map(Number);
+  const before = s.cutoff_days_before ?? 1;
+  for (let i = 0; i <= 21; i++) {
+    const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() + i);
+    if (!s.delivery_days.includes(isoDay(d))) continue;
+    const dl = new Date(d.getFullYear(), d.getMonth(), d.getDate() - before, hh, mm);
+    if (dl > now) return { date: d, deadline: dl, hasCutoff: !!s.cutoff_time };
+  }
+  return null;
+}
+const cutoffWhen = (n) => n === 0 ? "le jour même" : n === 1 ? "la veille" : `${n} jours avant`;
+function scheduleText(s) {
+  const days = (s.delivery_days || []).slice().sort().map((d) => DAYS_S[d].toLowerCase() + ".").join(", ");
+  return [days ? "Livre " + days : "", s.cutoff_time ? `commande avant ${fmtTime(new Date(2000, 0, 1, ...s.cutoff_time.split(":").map(Number)))} ${cutoffWhen(s.cutoff_days_before ?? 1)}` : ""].filter(Boolean).join(" · ");
+}
+function deliveryHtml(s) {
+  const nd = nextDelivery(s);
+  if (!nd) return s.delivery_days?.length ? "" : "Jours de livraison non renseignés.";
+  const urgent = nd.hasCutoff && nd.deadline - new Date() < 6 * 3600000;
+  return `Livraison ${esc(relDay(nd.date))}${nd.hasCutoff ? ` si tu commandes avant <b class="${urgent ? "o-urgent" : ""}">${esc(relDay(nd.deadline))} ${esc(fmtTime(nd.deadline))}</b>` : ""}`;
+}
+
+async function loadOrders() {
+  await loadStock();
+  const [o, c] = await Promise.all([
+    sb.from("orders").select("*, order_lines(*)").eq("restaurant_id", state.rid).order("created_at", { ascending: false }).limit(300),
+    sb.from("price_changes").select("*").eq("restaurant_id", state.rid).order("created_at", { ascending: false }).limit(50)
+  ]);
+  if (o.error) throw o.error;
+  ord.orders = o.data; ord.changes = c.error ? [] : c.data;
+}
+
+async function renderOrders(el) {
+  el.innerHTML = `<div class="page-head"><div><h1>Commandes</h1><p>Chargement…</p></div></div>`;
+  try { await loadOrders(); } catch (e) { el.innerHTML += `<p class="error">${esc(frError(e))}</p>`; return; }
+  drawOrders(el);
+}
+
+function drawOrders(el) {
+  const tabs = [["acommander", "À commander"], ["commandes", "Commandes"], ["fournisseurs", "Fournisseurs"]];
+  if (myRole() === "patron") tabs.push(["depenses", "Dépenses"]);
+  if (!tabs.some((t) => t[0] === ord.tab)) ord.tab = "acommander";
+  const nBuy = toBuy().length, nOpen = openOrders().length;
+  el.innerHTML = `<div class="page-head"><div><h1>Commandes</h1><p>${nBuy} produit${nBuy > 1 ? "s" : ""} à racheter · ${nOpen} commande${nOpen > 1 ? "s" : ""} en cours</p></div></div>
+    <div class="o-tabs" role="tablist">${tabs.map(([id, l]) => `<button role="tab" aria-selected="${ord.tab === id}" data-t="${id}">${l}${id === "acommander" && nBuy ? ` <span class="o-count">${nBuy}</span>` : ""}${id === "commandes" && nOpen ? ` <span class="o-count">${nOpen}</span>` : ""}</button>`).join("")}</div>
+    <div id="o-body"></div>`;
+  el.querySelectorAll("[data-t]").forEach((b) => b.addEventListener("click", () => { ord.tab = b.dataset.t; drawOrders(el); }));
+  const body = el.querySelector("#o-body");
+  ({ acommander: drawToBuy, commandes: drawOrderList, fournisseurs: drawSuppliers, depenses: drawSpend })[ord.tab](el, body);
+}
+
+/* À commander : ce qui est sous le seuil, regroupé par fournisseur */
+function drawToBuy(el, body) {
+  const list = toBuy();
+  if (!stock.products.length) { body.innerHTML = `<div class="card empty" style="padding:28px"><strong>Pas encore de produits</strong><span>Ajoute tes produits dans le stock avec un seuil d'alerte : quand il en reste moins, ils apparaîtront ici.</span><a class="btn primary" href="#stock">Ouvrir le stock</a></div>`; return; }
+  if (!list.length) { body.innerHTML = `<div class="card empty" style="padding:28px"><strong>Rien à racheter</strong><span>Quand un produit passe sous son seuil d'alerte, il apparaît ici avec la quantité à commander pour remonter à son stock idéal.</span></div>`; return; }
+  const isOn = (p) => ord.off[p.id] === undefined ? !inOrder(p.id) : !ord.off[p.id];
+  const qtyOf = (p) => ord.qty[p.id] ?? suggestQty(p);
+  const groups = new Map();
+  for (const p of list) {
+    const sid = ord.pick[p.id] ?? p.supplier_id ?? productSuppliers(p)[0]?.id ?? "";
+    if (!groups.has(sid)) groups.set(sid, []);
+    groups.get(sid).push(p);
+  }
+  const keys = [...groups.keys()].sort((a, b) => (a === "") - (b === "") || (supplierOf(a)?.name || "").localeCompare(supplierOf(b)?.name || ""));
+  body.innerHTML = `<p class="hint o-intro">Kuizo propose de quoi remonter chaque produit à son stock idéal. Change les quantités si besoin, puis prépare la commande.</p>` + keys.map((sid) => {
+    const s = supplierOf(sid), items = groups.get(sid);
+    const total = items.filter(isOn).reduce((t, p) => t + (linkPrice(p, sid) || 0) * qtyOf(p), 0);
+    const rows = items.map((p) => {
+      const busy = inOrder(p.id), on = isOn(p), q = qtyOf(p), price = s ? linkPrice(p, sid) : null;
+      const alts = s ? productSuppliers(p) : ord.suppliers;
+      const altSel = !s ? (ord.suppliers.length ? `<select class="o-alt" aria-label="Fournisseur pour ${esc(p.name)}"><option value="">Choisir un fournisseur…</option>${ord.suppliers.map((a) => `<option value="${esc(a.id)}">${esc(a.name)}</option>`).join("")}</select>` : "")
+        : alts.length > 1 ? `<select class="o-alt" aria-label="Fournisseur pour ${esc(p.name)}">${alts.map((a) => { const lp = linkPrice(p, a.id); return `<option value="${esc(a.id)}" ${a.id === sid ? "selected" : ""}>${esc(a.name)}${lp != null ? " · " + esc(fmtPrice(lp)) : ""}</option>`; }).join("")}</select>` : "";
+      return `<li data-id="${esc(p.id)}" class="${on ? "" : "off"}">
+        <label class="o-check"><input type="checkbox" ${on ? "checked" : ""} aria-label="Commander ${esc(p.name)}"></label>
+        <div class="o-prod"><strong>${esc(p.name)}</strong><small>Reste ${esc(fmtQty(p.total))} ${esc(p.unit)} · seuil ${esc(fmtQty(p.min_qty))}${Number(p.ideal_qty) > 0 ? ` · idéal ${esc(fmtQty(p.ideal_qty))}` : ""}</small>
+          ${busy ? `<small class="o-busy">Déjà dans une commande ${busy.status === "brouillon" ? "en brouillon" : "envoyée"} (${esc(busy.supplier_name)})</small>` : ""}${altSel}</div>
+        <span class="o-qty"><input inputmode="decimal" value="${esc(String(q).replace(".", ","))}" aria-label="Quantité de ${esc(p.name)}"><span>${esc(p.unit)}</span></span>
+        <span class="o-price">${price != null ? esc(fmtPrice(price * q)) : ""}</span>
+      </li>`;
+    }).join("");
+    return `<section class="card o-group">
+      <div class="o-ghead"><div><h3>${s ? esc(s.name) : "Sans fournisseur"}</h3><p class="hint">${s ? deliveryHtml(s) : ord.suppliers.length ? "Choisis chez qui commander ces produits." : "Ajoute d'abord tes fournisseurs dans l'onglet Fournisseurs."}</p></div>
+        ${s ? `<div class="o-total"><b>${esc(fmtPrice(total))}</b>${s.min_order ? `<small class="${total < s.min_order ? "o-under" : ""}">minimum ${esc(fmtPrice(s.min_order))}</small>` : ""}</div>` : ""}</div>
+      <ul class="o-lines">${rows}</ul>
+      ${s ? `<button class="btn primary" data-prep="${esc(sid)}">Préparer la commande</button>` : ""}
+    </section>`;
+  }).join("");
+  body.querySelectorAll(".o-lines li").forEach((li) => {
+    const id = li.dataset.id;
+    li.querySelector("input[type=checkbox]").addEventListener("change", (e) => { ord.off[id] = !e.target.checked; drawToBuy(el, body); });
+    li.querySelector(".o-qty input").addEventListener("change", (e) => { const v = num(e.target.value); if (v > 0) ord.qty[id] = v; drawToBuy(el, body); });
+    li.querySelector(".o-alt")?.addEventListener("change", (e) => { if (e.target.value) { ord.pick[id] = e.target.value; drawToBuy(el, body); } });
+  });
+  body.querySelectorAll("[data-prep]").forEach((b) => b.addEventListener("click", async () => {
+    const sid = b.dataset.prep;
+    const chosen = groups.get(sid).filter(isOn).map((p) => ({ p, q: qtyOf(p) })).filter((x) => x.q > 0);
+    if (!chosen.length) return toast("Coche au moins un produit");
+    b.disabled = true;
+    let o = ord.orders.find((x) => x.status === "brouillon" && x.supplier_id === sid);
+    if (!o) {
+      const r = await sb.from("orders").insert({ restaurant_id: state.rid, supplier_id: sid }).select().single();
+      if (r.error) { b.disabled = false; return toast(frError(r.error)); }
+      o = r.data;
+    }
+    const rows = chosen.map(({ p, q }) => ({ restaurant_id: state.rid, order_id: o.id, product_id: p.id, qty: q, unit_price: linkPrice(p, sid) }));
+    const r2 = await sb.from("order_lines").upsert(rows, { onConflict: "order_id,product_id" });
+    if (r2.error) { b.disabled = false; return toast(frError(r2.error)); }
+    for (const { p } of chosen) { delete ord.qty[p.id]; delete ord.off[p.id]; delete ord.pick[p.id]; }
+    toast("Commande prête : vérifie-la puis envoie-la");
+    await loadOrders(); openOrder(el, o.id);
+  }));
+}
+
+/* Liste des commandes */
+function orderWhen(o) {
+  const dt = (iso) => new Date(iso).toLocaleString("fr-FR", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  if (o.status === "recue") return `Reçue le ${dt(o.received_at)}${memberName(o.received_by) ? " par " + memberName(o.received_by) : ""}`;
+  if (o.status === "envoyee") return `Envoyée le ${dt(o.sent_at)}${memberName(o.sent_by) ? " par " + memberName(o.sent_by) : ""}`;
+  if (o.status === "annulee") return `Créée le ${dt(o.created_at)}`;
+  return `Préparée le ${dt(o.created_at)}${memberName(o.created_by) ? " par " + memberName(o.created_by) : ""}`;
+}
+function drawOrderList(el, body) {
+  const sec = (title, list, hint) => list.length ? `<section class="s-group"><h2>${title}</h2>${hint ? `<p class="hint" style="margin:-4px 0 8px">${hint}</p>` : ""}<ul class="o-orders">${list.map((o) => `<li><button data-o="${esc(o.id)}">
+      <span><strong>${esc(o.supplier_name || "Fournisseur supprimé")}</strong><small>${esc(orderWhen(o))} · ${o.order_lines.length} produit${o.order_lines.length > 1 ? "s" : ""}</small></span>
+      <span class="o-right"><b>${esc(fmtPrice(orderTotal(o)))}</b><span class="tag ${STATUS[o.status][1]}">${STATUS[o.status][0]}</span></span></button></li>`).join("")}</ul></section>` : "";
+  const drafts = ord.orders.filter((o) => o.status === "brouillon"), sent = ord.orders.filter((o) => o.status === "envoyee");
+  const done = ord.orders.filter((o) => o.status === "recue" || o.status === "annulee").slice(0, 30);
+  body.innerHTML = !ord.orders.length ? `<div class="card empty" style="padding:28px"><strong>Aucune commande pour l'instant</strong><span>Prépare ta première commande depuis l'onglet « À commander », ou crée-la à la main.</span><button class="btn primary" id="o-new">+ Nouvelle commande</button></div>`
+    : `<div class="o-bar"><button class="btn ghost small" id="o-new">+ Nouvelle commande</button></div>
+      ${sec("À envoyer", drafts)}${sec("En attente de livraison", sent, "Quand la livraison arrive, ouvre la commande et appuie sur « Réceptionner ».")}${sec("Terminées", done)}`;
+  body.querySelectorAll("[data-o]").forEach((b) => b.addEventListener("click", () => openOrder(el, b.dataset.o)));
+  body.querySelector("#o-new")?.addEventListener("click", () => {
+    if (!ord.suppliers.length) { ord.tab = "fournisseurs"; drawOrders(el); return toast("Ajoute d'abord un fournisseur"); }
+    sheet(`<h2>Nouvelle commande</h2><form class="stack" id="no"><label class="field">Fournisseur<select id="no-s">${ord.suppliers.map((s) => `<option value="${esc(s.id)}">${esc(s.name)}</option>`).join("")}</select></label><button class="btn primary">Créer la commande</button></form>`, (box, close) => {
+      box.querySelector("#no").addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const sid = box.querySelector("#no-s").value;
+        const ex = ord.orders.find((x) => x.status === "brouillon" && x.supplier_id === sid);
+        if (ex) { close(); return openOrder(el, ex.id); }
+        const r = await sb.from("orders").insert({ restaurant_id: state.rid, supplier_id: sid }).select().single();
+        if (r.error) return toast(frError(r.error));
+        close(); await loadOrders(); openOrder(el, r.data.id);
+      });
+    });
+  });
+}
+
+/* Une commande */
+function openOrder(el, id) {
+  const o = ord.orders.find((x) => x.id === id);
+  if (!o) { ord.tab = "commandes"; return drawOrders(el); }
+  drawOrder(el, o);
+  window.scrollTo(0, 0);
+}
+async function reloadOrder(el, id) { try { await loadOrders(); } catch (e) { return toast(frError(e)); } openOrder(el, id); }
+
+function drawOrder(el, o) {
+  const s = supplierOf(o.supplier_id), st = STATUS[o.status], edit = o.status === "brouillon", total = orderTotal(o);
+  const lines = o.order_lines.slice().sort((a, b) => (prod(a.product_id)?.name || "").localeCompare(prod(b.product_id)?.name || ""));
+  const inIt = new Set(lines.map((l) => l.product_id));
+  const mine = stock.products.filter((p) => !inIt.has(p.id) && s && ord.links.some((l) => l.product_id === p.id && l.supplier_id === s.id));
+  const others = stock.products.filter((p) => !inIt.has(p.id) && !mine.includes(p));
+  const opt = (p) => `<option value="${esc(p.id)}">${esc(p.name)} (${esc(p.unit)})</option>`;
+  const btns = o.status === "brouillon" ? `<button class="btn danger small" id="o-del">Supprimer</button><button class="btn primary small" id="o-send">Envoyer</button>`
+    : o.status === "envoyee" ? `<button class="btn danger small" id="o-cancel">Annuler</button><button class="btn ghost small" id="o-resend">Renvoyer</button><button class="btn ghost small" id="o-edit">Modifier</button><button class="btn primary small" id="o-rx">Réceptionner</button>`
+    : o.status === "annulee" ? `<button class="btn danger small" id="o-del">Supprimer</button>` : "";
+  el.innerHTML = `<button class="linkbtn o-back" id="o-back">← Toutes les commandes</button>
+    <div class="page-head"><div><h1>${esc(o.supplier_name || "Commande")}</h1><p><span class="tag ${st[1]}">${st[0]}</span> ${esc(orderWhen(o))}</p></div><div class="btns">${btns}</div></div>
+    ${(o.status === "brouillon" || o.status === "envoyee") && s ? `<p class="hint o-intro">${deliveryHtml(s)}</p>` : ""}
+    <div class="card stack">
+      <ul class="o-lines o-edit">${lines.map((l) => {
+        const p = prod(l.product_id), unit = p?.unit || "", name = p?.name || "Produit supprimé";
+        if (o.status === "recue") return `<li><div class="o-prod"><strong>${esc(name)}</strong><small>Commandé ${esc(fmtQty(l.qty))} ${esc(unit)}${l.dlc ? ` · DLC ${esc(fmtDate(l.dlc))}` : ""}${l.unit_price != null ? ` · ${esc(fmtPrice(l.unit_price))} / ${esc(unit)}` : ""}</small></div>
+          <span class="o-qty"><b>${esc(fmtQty(l.received_qty ?? 0))}</b> ${esc(unit)} reçu${Number(l.received_qty) < Number(l.qty) ? ` <span class="tag bad">−${esc(fmtQty(l.qty - (l.received_qty || 0)))}</span>` : ""}</span>
+          <span class="o-price">${l.unit_price != null ? esc(fmtPrice(l.unit_price * (l.received_qty || 0))) : ""}</span></li>`;
+        return `<li data-l="${esc(l.id)}"><div class="o-prod"><strong>${esc(name)}</strong><small>${l.unit_price != null ? esc(fmtPrice(l.unit_price)) + " / " + esc(unit) : "Prix non renseigné"}${p ? ` · en stock ${esc(fmtQty(p.total))} ${esc(unit)}` : ""}</small></div>
+          <span class="o-qty">${edit ? `<input inputmode="decimal" value="${esc(String(l.qty).replace(".", ","))}" aria-label="Quantité de ${esc(name)}">` : `<b>${esc(fmtQty(l.qty))}</b>`}<span>${esc(unit)}</span></span>
+          <span class="o-price">${l.unit_price != null ? esc(fmtPrice(l.unit_price * l.qty)) : ""}</span>
+          ${edit ? `<button class="o-del" aria-label="Retirer ${esc(name)}">×</button>` : ""}</li>`;
+      }).join("") || `<li class="hint">Aucun produit dans cette commande.</li>`}</ul>
+      ${edit ? `<form class="o-addp" id="o-add"><select id="o-add-p" aria-label="Produit à ajouter"><option value="">+ Ajouter un produit…</option>${mine.length ? `<optgroup label="Chez ${esc(s.name)}">${mine.map(opt).join("")}</optgroup>` : ""}${others.length ? `<optgroup label="${mine.length ? "Autres produits" : "Produits"}">${others.map(opt).join("")}</optgroup>` : ""}</select><input id="o-add-q" inputmode="decimal" placeholder="Qté" aria-label="Quantité"><button class="btn ghost small">Ajouter</button></form>` : ""}
+      <div class="o-sum"><span>Total${o.status === "recue" ? "" : " estimé"}</span><b>${esc(fmtPrice(total))}</b></div>
+      ${s?.min_order && o.status !== "recue" && o.status !== "annulee" && total < Number(s.min_order) ? `<p class="o-under-msg">Il manque ${esc(fmtPrice(s.min_order - total))} pour atteindre le minimum de commande de ${esc(s.name)} (${esc(fmtPrice(s.min_order))}).</p>` : ""}
+    </div>
+    ${edit ? `<label class="field o-note">Note pour le fournisseur<textarea id="o-note" maxlength="500" rows="2" placeholder="Ex : livrer avant 10 h, merci">${esc(o.note || "")}</textarea></label>` : o.note ? `<p class="hint o-intro">Note : ${esc(o.note)}</p>` : ""}`;
+
+  el.querySelector("#o-back").addEventListener("click", () => { ord.tab = "commandes"; drawOrders(el); });
+  el.querySelectorAll(".o-edit li[data-l]").forEach((li) => {
+    const lid = li.dataset.l;
+    li.querySelector(".o-qty input")?.addEventListener("change", async (e) => {
+      const v = num(e.target.value);
+      const r = v > 0 ? await sb.from("order_lines").update({ qty: v }).eq("id", lid) : await sb.from("order_lines").delete().eq("id", lid);
+      if (r.error) toast(frError(r.error));
+      reloadOrder(el, o.id);
+    });
+    li.querySelector(".o-del")?.addEventListener("click", async () => {
+      const { error } = await sb.from("order_lines").delete().eq("id", lid);
+      if (error) toast(frError(error));
+      reloadOrder(el, o.id);
+    });
+  });
+  el.querySelector("#o-add-p")?.addEventListener("change", (e) => { const p = prod(e.target.value); if (p) el.querySelector("#o-add-q").value = String(suggestQty(p) || 1).replace(".", ","); });
+  el.querySelector("#o-add")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const p = prod(el.querySelector("#o-add-p").value), q = num(el.querySelector("#o-add-q").value);
+    if (!p) return toast("Choisis un produit");
+    if (!(q > 0)) return toast("Indique une quantité");
+    const { error } = await sb.from("order_lines").insert({ restaurant_id: state.rid, order_id: o.id, product_id: p.id, qty: q, unit_price: s ? linkPrice(p, s.id) : null });
+    if (error) return toast(frError(error));
+    reloadOrder(el, o.id);
+  });
+  el.querySelector("#o-note")?.addEventListener("change", async (e) => {
+    const { error } = await sb.from("orders").update({ note: e.target.value.trim() || null }).eq("id", o.id);
+    if (error) return toast(frError(error));
+    o.note = e.target.value.trim() || null; toast("Note enregistrée");
+  });
+  el.querySelector("#o-send")?.addEventListener("click", () => { if (!o.order_lines.length) return toast("Ajoute au moins un produit"); sendSheet(el, o); });
+  el.querySelector("#o-resend")?.addEventListener("click", () => sendSheet(el, o));
+  el.querySelector("#o-rx")?.addEventListener("click", () => drawReceive(el, o));
+  el.querySelector("#o-edit")?.addEventListener("click", async () => {
+    const { error } = await sb.from("orders").update({ status: "brouillon" }).eq("id", o.id);
+    if (error) return toast(frError(error));
+    toast("Commande repassée en brouillon : pense à la renvoyer"); reloadOrder(el, o.id);
+  });
+  el.querySelector("#o-cancel")?.addEventListener("click", async (e) => {
+    const b = e.currentTarget;
+    if (b.dataset.ok !== "1") { b.dataset.ok = "1"; b.textContent = "Annuler pour de bon ?"; return; }
+    const { error } = await sb.from("orders").update({ status: "annulee" }).eq("id", o.id);
+    if (error) return toast(frError(error));
+    toast("Commande annulée"); reloadOrder(el, o.id);
+  });
+  el.querySelector("#o-del")?.addEventListener("click", async (e) => {
+    const b = e.currentTarget;
+    if (b.dataset.ok !== "1") { b.dataset.ok = "1"; b.textContent = "Supprimer pour de bon ?"; return; }
+    const { error } = await sb.from("orders").delete().eq("id", o.id);
+    if (error) return toast(frError(error));
+    toast("Commande supprimée"); await loadOrders(); ord.tab = "commandes"; drawOrders(el);
+  });
+}
+
+/* Envoi par WhatsApp, SMS ou e-mail : le message est déjà écrit */
+function orderMessage(o) {
+  const s = supplierOf(o.supplier_id), nd = nextDelivery(s);
+  const lines = o.order_lines.slice().sort((a, b) => (prod(a.product_id)?.name || "").localeCompare(prod(b.product_id)?.name || ""))
+    .map((l) => { const p = prod(l.product_id); return `- ${fmtQty(l.qty)} ${p?.unit || ""} ${p?.name || ""}`.replace(/\s+/g, " "); });
+  const when = nd ? ` pour la livraison de ${nd.date.toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" })}` : "";
+  return `Bonjour,\n\nVoici notre commande${when} :\n${lines.join("\n")}${o.note ? `\n\n${o.note}` : ""}\n\nMerci !\n${me()?.display_name || ""} – ${resto()?.name || ""}`;
+}
+const waNumber = (phone) => { const t = String(phone).trim(), d = t.replace(/\D/g, ""); return t.startsWith("+") ? d : d.length === 10 && d.startsWith("0") ? "33" + d.slice(1) : d; };
+
+function sendSheet(el, o) {
+  const s = supplierOf(o.supplier_id), total = orderTotal(o);
+  const under = s?.min_order && total < Number(s.min_order);
+  sheet(`<h2>Envoyer à ${esc(o.supplier_name)}</h2>
+    ${under ? `<p class="o-under-msg">Attention : ${esc(fmtPrice(total))}, en dessous du minimum de ${esc(fmtPrice(s.min_order))}.</p>` : ""}
+    <label class="field">Message (tu peux le modifier)<textarea id="sd-msg" rows="9">${esc(orderMessage(o))}</textarea></label>
+    <div class="sd-btns">
+      ${s?.phone ? `<button class="btn ghost" data-ch="wa">WhatsApp</button><button class="btn ghost" data-ch="sms">SMS</button>` : ""}
+      ${s?.email ? `<button class="btn ghost" data-ch="mail">E-mail</button>` : ""}
+      <button class="btn ghost" data-ch="copy">Copier</button>
+    </div>
+    ${!s?.phone && !s?.email ? `<p class="hint">Ajoute le téléphone ou l'e-mail de ${esc(o.supplier_name)} dans l'onglet Fournisseurs pour l'envoyer en un clic.</p>` : ""}
+    <div class="sd-done" id="sd-done" ${o.status === "envoyee" ? "hidden" : ""}><p>Le message est parti ?</p><button class="btn primary" id="sd-ok">Oui, la commande est envoyée</button></div>`, (box, close) => {
+    const text = () => box.querySelector("#sd-msg").value;
+    box.querySelectorAll("[data-ch]").forEach((b) => b.addEventListener("click", async () => {
+      const ch = b.dataset.ch;
+      if (ch === "copy") { try { await navigator.clipboard.writeText(text()); toast("Message copié"); } catch { box.querySelector("#sd-msg").select(); toast("Sélectionne le texte et copie-le"); } }
+      if (ch === "wa") window.open(`https://wa.me/${waNumber(s.phone)}?text=${encodeURIComponent(text())}`, "_blank", "noopener");
+      if (ch === "sms") location.href = `sms:${s.phone.replace(/[^\d+]/g, "")}?&body=${encodeURIComponent(text())}`;
+      if (ch === "mail") location.href = `mailto:${encodeURIComponent(s.email).replace("%40", "@")}?subject=${encodeURIComponent("Commande " + (resto()?.name || ""))}&body=${encodeURIComponent(text())}`;
+      box.querySelector("#sd-done").hidden = o.status === "envoyee";
+    }));
+    box.querySelector("#sd-ok").addEventListener("click", async () => {
+      const { error } = await sb.from("orders").update({ status: "envoyee" }).eq("id", o.id);
+      if (error) return toast(frError(error));
+      close(); toast("Commande envoyée"); reloadOrder(el, o.id);
+    });
+  });
+}
+
+/* Réception de la livraison */
+function drawReceive(el, o) {
+  const lines = o.order_lines.slice().sort((a, b) => (prod(a.product_id)?.name || "").localeCompare(prod(b.product_id)?.name || ""));
+  el.innerHTML = `<button class="linkbtn o-back" id="r-back">← Retour à la commande</button>
+    <div class="page-head"><div><h1>Réception</h1><p>${esc(o.supplier_name)} · Décoche ce qui n'est pas arrivé, corrige les quantités et les prix, ajoute les dates limites.</p></div></div>
+    <ul class="r-list">${lines.map((l) => {
+      const p = prod(l.product_id), unit = p?.unit || "", old = p && o.supplier_id ? linkPrice(p, o.supplier_id) : null, pr = l.unit_price ?? old;
+      return `<li data-l="${esc(l.id)}">
+        <label class="r-top"><input type="checkbox" checked><span><strong>${esc(p?.name || "Produit supprimé")}</strong><small>Commandé : ${esc(fmtQty(l.qty))} ${esc(unit)}</small></span></label>
+        <div class="r-fields">
+          <label class="field">Reçu (${esc(unit)})<input class="r-q" inputmode="decimal" value="${esc(String(l.qty).replace(".", ","))}"></label>
+          <label class="field">Prix (€ / ${esc(unit)})<input class="r-p" inputmode="decimal" value="${pr != null ? esc(String(pr).replace(".", ",")) : ""}" data-old="${old ?? ""}"></label>
+          <label class="field">DLC<input class="r-d" type="date"></label>
+        </div>
+        <p class="r-up" hidden></p></li>`;
+    }).join("")}</ul>
+    <p id="r-msg"></p>
+    <div class="btns"><button class="btn primary" id="r-ok">Valider la réception</button></div>`;
+  el.querySelector("#r-back").addEventListener("click", () => openOrder(el, o.id));
+  el.querySelectorAll(".r-list li").forEach((li) => {
+    const cb = li.querySelector("input[type=checkbox]"), pi = li.querySelector(".r-p"), up = li.querySelector(".r-up");
+    cb.addEventListener("change", () => { li.classList.toggle("off", !cb.checked); li.querySelectorAll(".r-fields input").forEach((i) => { i.disabled = !cb.checked; }); });
+    const check = () => {
+      const old = pi.dataset.old === "" ? null : Number(pi.dataset.old), v = num(pi.value);
+      if (old != null && v > old + 1e-9) { up.hidden = false; up.textContent = `Prix en hausse : ${fmtPrice(old)} → ${fmtPrice(v)} (+${Math.round((v - old) / old * 100)} %)`; } else up.hidden = true;
+    };
+    pi.addEventListener("input", check); check();
+  });
+  el.querySelector("#r-ok").addEventListener("click", async (e) => {
+    const msg = el.querySelector("#r-msg"), out = [];
+    for (const li of el.querySelectorAll(".r-list li")) {
+      const on = li.querySelector("input[type=checkbox]").checked;
+      const q = on ? num(li.querySelector(".r-q").value) : 0, pv = li.querySelector(".r-p").value.trim(), pr = pv ? num(pv) : null;
+      if (on && (isNaN(q) || q < 0)) { msg.className = "error"; msg.textContent = "Une quantité reçue n'est pas un nombre."; return; }
+      if (pr !== null && (isNaN(pr) || pr < 0)) { msg.className = "error"; msg.textContent = "Un prix n'est pas un nombre."; return; }
+      out.push({ id: li.dataset.l, qty: q, price: pr, dlc: on ? li.querySelector(".r-d").value || null : null });
+    }
+    e.currentTarget.disabled = true;
+    const { data, error } = await sb.rpc("order_receive", { p_order: o.id, p_lines: out });
+    if (error) { e.currentTarget.disabled = false; msg.className = "error"; msg.textContent = frError(error); return; }
+    toast(data > 0 ? `Livraison ajoutée au stock. ${data} prix en hausse` : "Livraison ajoutée au stock");
+    reloadOrder(el, o.id);
+  });
+}
+
+/* Fournisseurs */
+function drawSuppliers(el, body) {
+  body.innerHTML = `<div class="o-bar"><button class="btn primary small" id="sp-add">+ Ajouter un fournisseur</button></div>` + (ord.suppliers.length
+    ? `<ul class="o-orders">${ord.suppliers.map((s) => { const n = ord.links.filter((l) => l.supplier_id === s.id).length; return `<li><button data-s="${esc(s.id)}">
+        <span class="sp-main"><span class="s-ph">${esc(s.name.charAt(0).toUpperCase())}</span><span><strong>${esc(s.name)}</strong><small>${esc([s.phone, s.email].filter(Boolean).join(" · ") || "Pas de contact")}</small><small>${esc([scheduleText(s), s.min_order ? "minimum " + fmtPrice(s.min_order) : ""].filter(Boolean).join(" · ") || "Jours de livraison non renseignés")}</small></span></span>
+        <span class="o-right"><small>${n} produit${n > 1 ? "s" : ""}</small></span></button></li>`; }).join("")}</ul>`
+    : `<div class="card empty" style="padding:28px"><strong>Aucun fournisseur</strong><span>Ajoute tes fournisseurs avec leur contact, leurs jours de livraison et l'heure limite pour commander.</span></div>`);
+  body.querySelector("#sp-add").addEventListener("click", () => supplierForm(el));
+  body.querySelectorAll("[data-s]").forEach((b) => b.addEventListener("click", () => supplierDetail(el, supplierOf(b.dataset.s))));
+}
+
+async function refreshOrders(el) { try { await loadOrders(); } catch (e) { return toast(frError(e)); } drawOrders(el); }
+
+function supplierForm(el, s = null) {
+  const days = s?.delivery_days || [];
+  sheet(`<h2>${s ? "Modifier le fournisseur" : "Nouveau fournisseur"}</h2>
+    <form class="stack" id="sf">
+      <label class="field">Nom<input id="sf-name" maxlength="80" required value="${esc(s?.name || "")}" placeholder="Metro, Primeur du marché…"></label>
+      <div class="row2">
+        <label class="field">Téléphone<input id="sf-phone" type="tel" maxlength="20" value="${esc(s?.phone || "")}" placeholder="06 12 34 56 78"><span class="hint">Pour WhatsApp et SMS</span></label>
+        <label class="field">E-mail<input id="sf-email" type="email" maxlength="120" value="${esc(s?.email || "")}" placeholder="commandes@…"></label>
+      </div>
+      <fieldset class="days"><legend>Jours de livraison</legend>${[1, 2, 3, 4, 5, 6, 7].map((d) => `<label><input type="checkbox" value="${d}" ${days.includes(d) ? "checked" : ""}><span>${DAYS_S[d]}</span></label>`).join("")}</fieldset>
+      <div class="row2">
+        <label class="field">Commander avant<input id="sf-time" type="time" value="${esc((s?.cutoff_time || "").slice(0, 5))}"></label>
+        <label class="field">Quel jour<select id="sf-before">${[0, 1, 2, 3].map((n) => `<option value="${n}" ${(s?.cutoff_days_before ?? 1) === n ? "selected" : ""}>${n === 0 ? "Le jour de la livraison" : n === 1 ? "La veille" : n + " jours avant"}</option>`).join("")}</select></label>
+      </div>
+      <label class="field">Minimum de commande (€)<input id="sf-min" inputmode="decimal" value="${s?.min_order != null ? esc(String(s.min_order).replace(".", ",")) : ""}" placeholder="Facultatif"></label>
+      <p id="sf-msg"></p>
+      <div class="btns"><button class="btn primary">${s ? "Enregistrer" : "Ajouter"}</button>${s ? `<button type="button" class="btn danger" id="sf-del">Supprimer</button>` : ""}</div>
+    </form>`, (box, close) => {
+    box.querySelector("#sf").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const msg = box.querySelector("#sf-msg"), err = (t) => { msg.className = "error"; msg.textContent = t; };
+      const minv = box.querySelector("#sf-min").value.trim();
+      const row = {
+        name: box.querySelector("#sf-name").value.trim(),
+        phone: box.querySelector("#sf-phone").value.trim() || null,
+        email: box.querySelector("#sf-email").value.trim() || null,
+        delivery_days: [...box.querySelectorAll(".days input:checked")].map((i) => Number(i.value)),
+        cutoff_time: box.querySelector("#sf-time").value || null,
+        cutoff_days_before: Number(box.querySelector("#sf-before").value),
+        min_order: minv ? num(minv) : null
+      };
+      if (!row.name) return err("Indique le nom du fournisseur.");
+      if (row.phone && !/^\+?[0-9 .-]{6,20}$/.test(row.phone)) return err("Le téléphone n'est pas valide.");
+      if (row.email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(row.email)) return err("L'e-mail n'est pas valide.");
+      if (row.min_order !== null && isNaN(row.min_order)) return err("Le minimum doit être un nombre.");
+      const r = s ? await sb.from("suppliers").update(row).eq("id", s.id) : await sb.from("suppliers").insert({ ...row, restaurant_id: state.rid });
+      if (r.error) return err(/suppliers_resto_name/.test(r.error.message) ? "Ce fournisseur existe déjà." : frError(r.error));
+      close(); toast(s ? "Fournisseur enregistré" : "Fournisseur ajouté"); refreshOrders(el);
+    });
+    box.querySelector("#sf-del")?.addEventListener("click", async (e) => {
+      const b = e.currentTarget;
+      if (b.dataset.ok !== "1") { b.dataset.ok = "1"; b.textContent = "Supprimer pour de bon ?"; return; }
+      const { error } = await sb.from("suppliers").delete().eq("id", s.id);
+      if (error) return toast(frError(error));
+      await sb.from("products").update({ supplier: null }).eq("restaurant_id", state.rid).eq("supplier", s.name).is("supplier_id", null);
+      close(); toast("Fournisseur supprimé"); refreshOrders(el);
+    });
+  });
+}
+
+function supplierDetail(el, s) {
+  const links = ord.links.filter((l) => l.supplier_id === s.id).map((l) => ({ ...l, p: prod(l.product_id) })).filter((l) => l.p).sort((a, b) => a.p.name.localeCompare(b.p.name));
+  const free = stock.products.filter((p) => !links.some((l) => l.product_id === p.id));
+  const tel = s.phone ? s.phone.replace(/[^\d+]/g, "") : "";
+  sheet(`<h2>${esc(s.name)}</h2>
+    <p class="hint" style="margin:0">${esc(scheduleText(s) || "Jours de livraison non renseignés")}${s.min_order ? ` · minimum ${esc(fmtPrice(s.min_order))}` : ""}</p>
+    ${nextDelivery(s) ? `<p style="margin:0">${deliveryHtml(s)}</p>` : ""}
+    <div class="btns">${tel ? `<a class="btn ghost small" href="tel:${esc(tel)}">Appeler</a>` : ""}${s.email ? `<a class="btn ghost small" href="mailto:${esc(s.email)}">E-mail</a>` : ""}<button class="btn ghost small" id="sd-edit">Modifier</button><button class="btn primary small" id="sd-order">Commander</button></div>
+    <h3>Produits et prix</h3>
+    ${links.length ? `<ul class="sp-prods">${links.map((l) => `<li data-p="${esc(l.product_id)}"><span><strong>${esc(l.p.name)}</strong>${l.p.supplier_id === s.id ? ' <span class="tag ok">principal</span>' : ""}</span><span class="sp-price"><input inputmode="decimal" value="${l.price != null ? esc(String(l.price).replace(".", ",")) : ""}" placeholder="Prix" aria-label="Prix de ${esc(l.p.name)}"><span>€ / ${esc(l.p.unit)}</span></span><button class="o-del" aria-label="Retirer ${esc(l.p.name)}">×</button></li>`).join("")}</ul>` : `<p class="hint">Aucun produit lié. Ajoute ceux que tu achètes chez ${esc(s.name)}.</p>`}
+    ${free.length ? `<form class="o-addp" id="sd-add"><select id="sd-add-p" aria-label="Produit"><option value="">+ Lier un produit…</option>${free.map((p) => `<option value="${esc(p.id)}">${esc(p.name)} (${esc(p.unit)})</option>`).join("")}</select><input id="sd-add-pr" inputmode="decimal" placeholder="Prix €" aria-label="Prix"><button class="btn ghost small">Lier</button></form>` : ""}`, (box, close) => {
+    box.querySelector("#sd-edit").addEventListener("click", () => { close(); supplierForm(el, s); });
+    box.querySelector("#sd-order").addEventListener("click", async () => {
+      close();
+      let o = ord.orders.find((x) => x.status === "brouillon" && x.supplier_id === s.id);
+      if (!o) { const r = await sb.from("orders").insert({ restaurant_id: state.rid, supplier_id: s.id }).select().single(); if (r.error) return toast(frError(r.error)); o = r.data; }
+      reloadOrder(el, o.id);
+    });
+    const savePrice = async (pid, v) => {
+      const { error } = await sb.from("product_suppliers").upsert({ restaurant_id: state.rid, product_id: pid, supplier_id: s.id, price: v }, { onConflict: "product_id,supplier_id" });
+      if (error) return toast(frError(error));
+      const p = prod(pid);
+      if (p && (p.supplier_id === s.id || !p.supplier_id) && v != null) await sb.from("products").update({ price: v }).eq("id", pid);
+      return true;
+    };
+    box.querySelectorAll(".sp-prods li").forEach((li) => {
+      const pid = li.dataset.p;
+      li.querySelector("input").addEventListener("change", async (e) => {
+        const t = e.target.value.trim(), v = t ? num(t) : null;
+        if (v !== null && (isNaN(v) || v < 0)) return toast("Le prix doit être un nombre");
+        if (await savePrice(pid, v)) { toast("Prix enregistré"); await loadOrders(); }
+      });
+      li.querySelector(".o-del").addEventListener("click", async () => {
+        const { error } = await sb.from("product_suppliers").delete().eq("product_id", pid).eq("supplier_id", s.id);
+        if (error) return toast(frError(error));
+        if (prod(pid)?.supplier_id === s.id) await sb.from("products").update({ supplier_id: null, supplier: null }).eq("id", pid);
+        close(); await loadOrders(); drawOrders(el); supplierDetail(el, supplierOf(s.id));
+      });
+    });
+    box.querySelector("#sd-add")?.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const pid = box.querySelector("#sd-add-p").value, t = box.querySelector("#sd-add-pr").value.trim(), v = t ? num(t) : null;
+      if (!pid) return toast("Choisis un produit");
+      if (v !== null && (isNaN(v) || v < 0)) return toast("Le prix doit être un nombre");
+      if (!(await savePrice(pid, v))) return;
+      if (!prod(pid).supplier_id) await sb.from("products").update({ supplier_id: s.id, supplier: s.name }).eq("id", pid);
+      close(); await loadOrders(); drawOrders(el); supplierDetail(el, supplierOf(s.id));
+    });
+  });
+}
+
+/* Dépenses (patron) */
+function drawSpend(el, body) {
+  const got = ord.orders.filter((o) => o.status === "recue" && o.received_at);
+  const mkey = (iso) => iso.slice(0, 7);
+  const now = todayStr().slice(0, 7);
+  const months = [...new Set([now, ...got.map((o) => mkey(o.received_at))])].sort().reverse();
+  if (!ord.month || !months.includes(ord.month)) ord.month = now;
+  const label = (k) => { const [y, m] = k.split("-").map(Number); const t = new Date(y, m - 1, 1).toLocaleDateString("fr-FR", { month: "long", year: "numeric" }); return t.charAt(0).toUpperCase() + t.slice(1); };
+  const inM = got.filter((o) => mkey(o.received_at) === ord.month);
+  const prevKey = (() => { const [y, m] = ord.month.split("-").map(Number); const d = new Date(y, m - 2, 1); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0"); })();
+  const total = inM.reduce((t, o) => t + Number(o.total || 0), 0);
+  const prev = got.filter((o) => mkey(o.received_at) === prevKey).reduce((t, o) => t + Number(o.total || 0), 0);
+  const by = new Map();
+  for (const o of inM) { const k = o.supplier_name || "Fournisseur supprimé"; const x = by.get(k) || { n: 0, t: 0 }; x.n++; x.t += Number(o.total || 0); by.set(k, x); }
+  const rows = [...by.entries()].sort((a, b) => b[1].t - a[1].t), max = rows[0]?.[1].t || 1;
+  const changes = ord.changes.filter((c) => Date.now() - new Date(c.created_at) < 60 * 86400000);
+  body.innerHTML = `<div class="grid2">
+    <div class="card stack">
+      <div class="o-ghead"><h3>Dépenses</h3><select id="sp-month" aria-label="Mois">${months.map((k) => `<option value="${k}" ${k === ord.month ? "selected" : ""}>${esc(label(k))}</option>`).join("")}</select></div>
+      <div class="sp-total"><b>${esc(fmtPrice(total))}</b><span class="hint">${inM.length} livraison${inM.length > 1 ? "s" : ""} reçue${inM.length > 1 ? "s" : ""}${prev ? ` · ${esc(fmtPrice(prev))} le mois d'avant` : ""}</span></div>
+      ${rows.length ? `<ul class="sp-bars">${rows.map(([name, x]) => `<li><div class="sp-bar-top"><span>${esc(name)}</span><b>${esc(fmtPrice(x.t))}</b></div><div class="sp-bar"><span style="width:${Math.max(3, Math.round(x.t / max * 100))}%"></span></div><small class="hint">${x.n} livraison${x.n > 1 ? "s" : ""}</small></li>`).join("")}</ul>` : `<p class="hint">Rien de reçu ce mois-ci. Les dépenses comptent les livraisons validées avec « Réceptionner ».</p>`}
+    </div>
+    <div class="card stack">
+      <h3>Hausses de prix</h3>
+      ${changes.length ? `<ul class="pd-hist">${changes.map((c) => { const p = prod(c.product_id); return `<li><span>${esc(new Date(c.created_at).toLocaleDateString("fr-FR", { day: "numeric", month: "short" }))}</span><span><strong>${esc(p?.name || "Produit supprimé")}</strong> · ${esc(supplierOf(c.supplier_id)?.name || "")}<br><small class="hint">${esc(fmtPrice(c.old_price))} → ${esc(fmtPrice(c.new_price))}${p ? " / " + esc(p.unit) : ""}</small></span><b class="neg">+${Math.round((c.new_price - c.old_price) / c.old_price * 100)} %</b></li>`; }).join("")}</ul>` : `<p class="hint">Aucune hausse ces 60 derniers jours. Kuizo compare le prix de chaque livraison au prix précédent.</p>`}
+    </div></div>`;
+  body.querySelector("#sp-month").addEventListener("change", (e) => { ord.month = e.target.value; drawSpend(el, body); });
+}
+
+/* Carte Commandes de l'accueil */
+function homeOrders() {
+  const box = document.getElementById("h-orders"); if (!box) return;
+  const buy = toBuy(), sent = ord.orders.filter((o) => o.status === "envoyee"), drafts = ord.orders.filter((o) => o.status === "brouillon");
+  const due = [...new Set(buy.map((p) => p.supplier_id).filter(Boolean))].map(supplierOf).filter(Boolean)
+    .map((s) => ({ s, nd: nextDelivery(s) })).filter((x) => x.nd?.hasCutoff && x.nd.deadline - new Date() < 36 * 3600000).sort((a, b) => a.nd.deadline - b.nd.deadline);
+  const ups = myRole() === "patron" ? ord.changes.filter((c) => Date.now() - new Date(c.created_at) < 7 * 86400000).length : 0;
+  const items = [
+    ...due.map((x) => `<li><span>${esc(x.s.name)}</span><span class="tag warn">avant ${esc(relDay(x.nd.deadline))} ${esc(fmtTime(x.nd.deadline))}</span></li>`),
+    buy.length ? `<li><span>Produits à racheter</span><span class="tag bad">${buy.length}</span></li>` : "",
+    drafts.length ? `<li><span>Commandes à envoyer</span><span class="tag warn">${drafts.length}</span></li>` : "",
+    sent.length ? `<li><span>Livraisons attendues</span><span class="tag info">${sent.length}</span></li>` : "",
+    ups ? `<li><span>Hausses de prix cette semaine</span><span class="tag bad">${ups}</span></li>` : ""
+  ].join("");
+  box.innerHTML = items ? `<ul class="h-alerts">${items}</ul>` : `<span class="tag ok">Rien à commander</span>`;
 }
 
 /* ---------- Page de présentation (avant connexion) ---------- */
