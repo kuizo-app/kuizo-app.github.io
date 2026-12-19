@@ -35,6 +35,9 @@ begin
   if new.role <> old.role and not public.is_patron(old.restaurant_id) then
     raise exception 'Seul le patron peut changer un rôle';
   end if;
+  if new.job_title is distinct from old.job_title and not public.is_patron(old.restaurant_id) then
+    raise exception 'Seul le patron peut changer un poste';
+  end if;
   if new.role <> old.role and old.role = 'patron'
      and (select count(*) from members where restaurant_id = old.restaurant_id and role = 'patron') = 1 then
     raise exception 'Il faut garder au moins un patron';
