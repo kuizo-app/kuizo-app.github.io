@@ -549,3 +549,28 @@ button,input,select{font:inherit;font-size:16px}
 .h-stat strong .neg{color:var(--rouge)}
 .h-stat strong .pos{color:var(--vert)}
 .h-part a{color:inherit}
+
+/* ---------- IA ---------- */
+.sheet.wide{max-width:760px}
+.iv-pick{cursor:pointer}
+.iv-wait{display:flex;align-items:center;gap:12px;padding:14px;border-radius:12px;background:var(--fond);font-weight:700}
+.iv-wait[hidden]{display:none}
+.iv-spin{width:22px;height:22px;flex:none;border-radius:50%;border:3px solid var(--acier-clair);border-top-color:var(--acier);animation:ivspin .8s linear infinite}
+@keyframes ivspin{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.iv-spin{animation:none}}
+.iv-lines{list-style:none;margin:0;padding:0;display:grid;gap:10px}
+.iv-lines>li{display:grid;gap:10px;padding:12px;border:1px solid var(--trait);border-radius:12px}
+.iv-lines>li.off{opacity:.5}
+.iv-lines>li.off .iv-grid{display:none}
+.iv-on{display:flex;align-items:center;gap:10px;cursor:pointer}
+.iv-on input{width:20px;height:20px;flex:none}
+.iv-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.iv-grid .iv-wide{grid-column:span 3}
+@media(max-width:600px){.iv-grid{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.iv-grid .iv-wide{grid-column:span 2}}
+.iv-total{margin:0;font-weight:800;font-size:17px;text-align:right}
+.iv-ai{justify-self:start}
+.h-sugg li em{font-style:normal;font-size:13px}
+.iv-pick svg,.iv-ai svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.iv-total small{display:block;font-size:13px;font-weight:700}
+.iv-total small.neg{color:var(--rouge)}
+.iv-total small.pos{color:var(--vert)}
