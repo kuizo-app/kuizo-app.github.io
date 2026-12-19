@@ -6,20 +6,20 @@
 <meta name="theme-color" content="#0f3d2e">
 <title>Kuizo</title>
 <meta name="description" content="Kuizo, l'appli qui aide toute l'équipe d'un restaurant : stock, commandes, coûts et planning.">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%23b8f2d0'/%3E%3Cpath d='M20 16v32M20 34l16-18M26 28l14 20' stroke='%230f3d2e' stroke-width='7' stroke-linecap='round' stroke-linejoin='round' fill='none'/%3E%3C/svg%3E">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 72 72'%3E%3Crect width='72' height='72' rx='18' fill='%230f3d2e'/%3E%3Cpath d='M22 40c-5 0-8-4-8-8 0-5 4-8 9-8 1-5 6-9 13-9s12 4 13 9c5 0 9 3 9 8 0 4-3 8-8 8z' fill='%23b8f2d0'/%3E%3Crect x='23' y='40' width='26' height='12' rx='3' fill='%23b8f2d0'/%3E%3Crect x='23' y='45' width='26' height='2.5' fill='%230f3d2e'/%3E%3Ccircle cx='54' cy='54' r='5' fill='%23ff6b4a'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=15">
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,700;12..96,800&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css?v=16">
 </head>
 <body>
-<div id="splash" aria-hidden="true"><div class="sp-in"><div class="sp-k">K</div><div class="sp-word">Kuizo</div><div class="sp-dot"></div></div></div>
+<div id="splash" aria-hidden="true"><div class="sp-in"><div class="sp-k"><svg viewBox="0 0 72 72" aria-hidden="true"><rect width="72" height="72" rx="18" fill="#0f3d2e"/><path d="M22 40c-5 0-8-4-8-8 0-5 4-8 9-8 1-5 6-9 13-9s12 4 13 9c5 0 9 3 9 8 0 4-3 8-8 8z" fill="#b8f2d0"/><rect x="23" y="40" width="26" height="12" rx="3" fill="#b8f2d0"/><rect x="23" y="45" width="26" height="2.5" fill="#0f3d2e"/><circle cx="54" cy="54" r="5" fill="#ff6b4a"/></svg></div><div class="sp-word">kuizo</div><div class="sp-dot"></div></div></div>
 <script>(function(){var s=document.getElementById("splash"),seen=false;try{seen=sessionStorage.getItem("kz-splash")}catch(e){}if(seen||matchMedia("(prefers-reduced-motion: reduce)").matches){s.remove();return}try{sessionStorage.setItem("kz-splash","1")}catch(e){}setTimeout(function(){s.classList.add("out");setTimeout(function(){s.remove()},500)},1700)})();</script>
 <div id="app" aria-live="polite">
-  <div class="boot"><div class="logo-mark big">K</div><p>Chargement de Kuizo…</p></div>
+  <div class="boot"><div class="logo-mark big"><svg viewBox="0 0 72 72" aria-hidden="true"><rect width="72" height="72" rx="18" fill="#0f3d2e"/><path d="M22 40c-5 0-8-4-8-8 0-5 4-8 9-8 1-5 6-9 13-9s12 4 13 9c5 0 9 3 9 8 0 4-3 8-8 8z" fill="#b8f2d0"/><rect x="23" y="40" width="26" height="12" rx="3" fill="#b8f2d0"/><rect x="23" y="45" width="26" height="2.5" fill="#0f3d2e"/><circle cx="54" cy="54" r="5" fill="#ff6b4a"/></svg></div><p>Chargement de Kuizo…</p></div>
 </div>
 <div id="toast" role="status" hidden></div>
-<script src="config.js?v=15"></script>
+<script src="config.js?v=16"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2/dist/umd/supabase.js"></script>
-<script src="app.js?v=15"></script>
+<script src="app.js?v=16"></script>
 </body>
 </html>
