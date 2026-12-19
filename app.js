@@ -55,6 +55,8 @@ const icons = {
   gear: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
   check: '<path d="M5 12l5 5 9-10"/>',
   dots: '<circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/>',
+  cam: '<path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13.5" r="3.5"/>',
+  spark: '<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z"/>',
   scan: '<path d="M4 7V5a1 1 0 0 1 1-1h2M17 4h2a1 1 0 0 1 1 1v2M20 17v2a1 1 0 0 1-1 1h-2M7 20H5a1 1 0 0 1-1-1v-2"/><path d="M8 8v8M11 8v8M14 8v8M17 8v8"/>'
 };
 const svg = (name) => `<svg viewBox="0 0 24 24" aria-hidden="true">${icons[name]}</svg>`;
@@ -451,7 +453,7 @@ function drawHome(el) {
 
   if (isP) {
     const steps = ["La base : comptes, restaurant, équipe", "Le stock et les dates de péremption", "Fournisseurs et commandes", "Fiches techniques et coûts", "Planning de l'équipe", "Accueil du patron complet", "L'IA : factures et plat du jour", "Lancement"];
-    grid.push(`<div class="card stack"><h3>Kuizo se construit</h3><ul class="steps">${steps.map((s, i) => `<li class="${i <= 5 ? "done" : i === 6 ? "now" : ""}"><span class="dot">${i <= 5 ? svg("check").replace("<svg", '<svg width="14" height="14" stroke="currentColor" fill="none" stroke-width="3"') : i + 1}</span><span>${s}</span></li>`).join("")}</ul></div>`);
+    grid.push(`<div class="card stack"><h3>Kuizo se construit</h3><ul class="steps">${steps.map((s, i) => `<li class="${i <= 6 ? "done" : i === 7 ? "now" : ""}"><span class="dot">${i <= 6 ? svg("check").replace("<svg", '<svg width="14" height="14" stroke="currentColor" fill="none" stroke-width="3"') : i + 1}</span><span>${s}</span></li>`).join("")}</ul></div>`);
   }
 
   body.innerHTML = cards.join("") + `<div class="grid2">${grid.join("")}</div>`;
@@ -496,6 +498,7 @@ function spPicker(changing = false) {
   const any = sug.some((x) => x.urgent.length);
   return `<p class="hint" style="margin:0">${any ? "Kuizo te propose des plats qui utilisent ce qui périme bientôt :" : sug.length ? "Rien ne périme bientôt. Voici des plats que tu peux faire avec ton stock :" : "Aucune fiche n'est faisable avec le stock actuel. Choisis quand même un plat :"}</p>
     ${sug.length ? `<ul class="h-sugg">${sug.map((x) => `<li><span><b>${esc(x.r.name)}</b>${x.urgent.length ? `<small>${x.urgent.slice(0, 3).map((p) => `${esc(p.name)} (${esc(soonLabel(p))})`).join(", ")}</small>` : x.r.price ? `<small>${esc(fmtPrice(x.r.price))}</small>` : ""}</span><button class="btn primary small" data-sp="${esc(x.r.id)}">Choisir</button></li>`).join("")}</ul>` : ""}
+    <button type="button" class="btn ghost small iv-ai" id="sp-ai">${svg("spark")}Idées de l'IA</button>
     <form class="o-addp" id="sp-other"><select id="sp-sel" aria-label="Autre plat"><option value="">Autre plat…</option>${plats.map((r) => `<option value="${esc(r.id)}">${esc(r.name)}</option>`).join("")}</select><button class="btn ghost small">Choisir</button></form>
     ${changing ? `<div class="btns"><button type="button" class="btn ghost small" id="sp-none">Pas de plat du jour aujourd'hui</button></div>` : ""}`;
 }
@@ -509,6 +512,7 @@ function wireSpPicker(el, box) {
   };
   box.querySelectorAll("[data-sp]").forEach((b) => b.addEventListener("click", () => { b.disabled = true; pick(b.dataset.sp); }));
   box.querySelector("#sp-other")?.addEventListener("submit", (e) => { e.preventDefault(); const v = box.querySelector("#sp-sel").value; if (!v) return toast("Choisis un plat dans la liste"); pick(v); });
+  box.querySelector("#sp-ai")?.addEventListener("click", (e) => aiIdeas(el, box, e.currentTarget));
   box.querySelector("#sp-none")?.addEventListener("click", async () => {
     const { error } = await sb.from("daily_specials").delete().eq("restaurant_id", state.rid).eq("day", todayStr());
     if (error) return toast(frError(error));
@@ -800,7 +804,7 @@ function drawStock(el) {
     .map((g) => ({ ...g, items: list.filter((p) => (p.zone_id || null) === g.id) })).filter((g) => g.items.length);
   const hasNone = stock.products.some((p) => !p.zone_id);
   el.innerHTML = `<div class="page-head"><div><h1>Stock</h1><p>${stock.products.length} produit${stock.products.length > 1 ? "s" : ""}</p></div>
-      <div class="btns"><button class="btn ghost small" id="s-scan">${svg("scan")}Scanner</button><button class="btn ghost small" id="s-inv">Inventaire</button><button class="btn ghost small" id="s-zones">Zones</button><button class="btn primary small" id="s-add">+ Ajouter un produit</button></div></div>
+      <div class="btns"><button class="btn ghost small" id="s-facture">${svg("cam")}Facture</button><button class="btn ghost small" id="s-scan">${svg("scan")}Scanner</button><button class="btn ghost small" id="s-inv">Inventaire</button><button class="btn ghost small" id="s-zones">Zones</button><button class="btn primary small" id="s-add">+ Ajouter un produit</button></div></div>
     ${soon.length || low.length ? `<div class="alerts">
       ${soon.length ? `<button class="alert warn ${stock.filter === "soon" ? "on" : ""}" data-f="soon"><strong>${soon.length} à utiliser vite</strong><span>${esc(soon.slice(0, 3).map((p) => p.name).join(", "))}${soon.length > 3 ? "…" : ""}</span></button>` : ""}
       ${low.length ? `<button class="alert bad ${stock.filter === "low" ? "on" : ""}" data-f="low"><strong>${low.length} à racheter</strong><span>${esc(low.slice(0, 3).map((p) => p.name).join(", "))}${low.length > 3 ? "…" : ""}</span></button>` : ""}
@@ -825,6 +829,7 @@ function drawStock(el) {
   el.querySelector("#s-reset")?.addEventListener("click", () => { stock.q = ""; stock.zone = "all"; stock.filter = ""; drawStock(el); });
   el.querySelectorAll("#s-add, #s-add2").forEach((b) => b.addEventListener("click", () => productForm(el)));
   el.querySelector("#s-scan").addEventListener("click", () => scanFlow(el));
+  el.querySelector("#s-facture").addEventListener("click", () => invoiceFlow(() => refresh(el)));
   el.querySelector("#s-inv").addEventListener("click", () => inventory(el));
   el.querySelector("#s-zones").addEventListener("click", () => zonesForm(el));
   el.querySelectorAll(".s-list [data-act]").forEach((b) => b.addEventListener("click", () => {
@@ -1185,10 +1190,12 @@ function drawOrders(el) {
   if (myRole() === "patron") tabs.push(["depenses", "Dépenses"]);
   if (!tabs.some((t) => t[0] === ord.tab)) ord.tab = "acommander";
   const nBuy = toBuy().length, nOpen = openOrders().length;
-  el.innerHTML = `<div class="page-head"><div><h1>Commandes</h1><p>${nBuy} produit${nBuy > 1 ? "s" : ""} à racheter · ${nOpen} commande${nOpen > 1 ? "s" : ""} en cours</p></div></div>
+  el.innerHTML = `<div class="page-head"><div><h1>Commandes</h1><p>${nBuy} produit${nBuy > 1 ? "s" : ""} à racheter · ${nOpen} commande${nOpen > 1 ? "s" : ""} en cours</p></div>
+      <div class="btns"><button class="btn primary small" id="o-facture">${svg("cam")}Lire une facture</button></div></div>
     <div class="o-tabs" role="tablist">${tabs.map(([id, l]) => `<button role="tab" aria-selected="${ord.tab === id}" data-t="${id}">${l}${id === "acommander" && nBuy ? ` <span class="o-count">${nBuy}</span>` : ""}${id === "commandes" && nOpen ? ` <span class="o-count">${nOpen}</span>` : ""}</button>`).join("")}</div>
     <div id="o-body"></div>`;
   el.querySelectorAll("[data-t]").forEach((b) => b.addEventListener("click", () => { ord.tab = b.dataset.t; drawOrders(el); }));
+  el.querySelector("#o-facture").addEventListener("click", () => invoiceFlow(async () => { ord.tab = "commandes"; try { await loadOrders(); } catch { /* affiché plus bas */ } drawOrders(el); }));
   const body = el.querySelector("#o-body");
   ({ acommander: drawToBuy, commandes: drawOrderList, fournisseurs: drawSuppliers, depenses: drawSpend })[ord.tab](el, body);
 }
@@ -2259,6 +2266,169 @@ function drawDispos(body, el) {
     if (error) return toast(frError(error));
     toast("Demande envoyée au patron"); reloadPlanning(el);
   });
+}
+
+/* ---------- IA : factures en photo et idées de plat du jour ---------- */
+async function callIA(kind, extra = {}) {
+  const { data, error } = await sb.functions.invoke("kuizo-ia", { body: { kind, restaurant_id: state.rid, ...extra } });
+  if (error) {
+    let msg = "L'IA ne répond pas pour l'instant. Réessaie dans un moment.";
+    try { const b = await error.context.json(); if (b?.error) msg = b.error; } catch { /* réponse vide */ }
+    throw new Error(msg);
+  }
+  if (data?.error) throw new Error(data.error);
+  return data;
+}
+const fileB64 = (f) => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(",")[1]); r.onerror = () => rej(new Error("Impossible de lire le fichier")); r.readAsDataURL(f); });
+async function fileForIA(f) {
+  if (f.type === "application/pdf") {
+    if (f.size > 5e6) throw new Error("Ce PDF est trop lourd (5 Mo au maximum)");
+    return { media_type: "application/pdf", data: await fileB64(f) };
+  }
+  if (!f.type.startsWith("image/")) throw new Error("Choisis une photo ou un PDF");
+  const bmp = await createImageBitmap(f, { imageOrientation: "from-image" }).catch(() => null);
+  if (!bmp) throw new Error("Impossible d'ouvrir cette photo. Essaie en JPEG ou reprends-la avec l'appareil photo.");
+  const k = Math.min(1, 1800 / Math.max(bmp.width, bmp.height));
+  const c = document.createElement("canvas");
+  c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+  c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height);
+  return { media_type: "image/jpeg", data: c.toDataURL("image/jpeg", 0.85).split(",")[1] };
+}
+const normName = (s) => String(s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]/g, "");
+const fmtEur = (n) => Number(n || 0).toLocaleString("fr-FR", { style: "currency", currency: "EUR", maximumFractionDigits: 2 });
+
+/* Étape 1 : la photo */
+async function invoiceFlow(onDone) {
+  try { await loadOrders(); } catch (e) { return toast(frError(e)); }
+  sheet(`<h2>Lire une facture</h2>
+    <p class="hint" style="margin:0">Prends la facture en photo, bien à plat et en entier, ou choisis un PDF. Kuizo lit les produits, les quantités et les prix. Tu vérifies tout avant de valider.</p>
+    <label class="btn primary iv-pick">${svg("cam")}Prendre la photo<input type="file" id="iv-file" accept="image/*,application/pdf" hidden></label>
+    <div class="iv-wait" hidden><span class="iv-spin" aria-hidden="true"></span><span>Kuizo lit ta facture… ça prend 10 à 30 secondes.</span></div>`, (box, close) => {
+    const pick = box.querySelector(".iv-pick"), wait = box.querySelector(".iv-wait");
+    box.querySelector("#iv-file").addEventListener("change", async (e) => {
+      const f = e.target.files[0]; e.target.value = "";
+      if (!f) return;
+      pick.hidden = true; wait.hidden = false;
+      try {
+        const file = await fileForIA(f);
+        const r = await callIA("facture", { file });
+        if (!r.data || r.data.lisible === false || !(r.data.lignes || []).length) throw new Error("Kuizo n'arrive pas à lire cette facture. Reprends la photo plus nette, bien à plat.");
+        close();
+        invoiceReview(r.data, onDone);
+      } catch (err) {
+        toast(err.message || "Erreur de l'IA");
+        pick.hidden = false; wait.hidden = true;
+      }
+    });
+  });
+}
+
+/* Étape 2 : on vérifie, puis tout entre d'un coup */
+function invoiceReview(d, onDone) {
+  const n = normName(d.fournisseur);
+  const sup = n ? ord.suppliers.find((s) => { const k = normName(s.name); return k && (k.includes(n) || n.includes(k)); }) : null;
+  const prods = stock.products.slice().sort((a, b) => a.name.localeCompare(b.name, "fr"));
+  const lines = (d.lignes || []).map((l) => {
+    const p = prod(l.product_id);
+    return { label: l.libelle || l.nom || "", name: l.nom || l.libelle || "Produit", pid: p ? p.id : "", qty: Number(l.quantite) > 0 ? Number(l.quantite) : "", unit: p ? p.unit : (UNITS.includes(l.unite) ? l.unite : "pièce"), price: l.prix_unitaire_ht != null && isFinite(l.prix_unitaire_ht) ? Number(l.prix_unitaire_ht) : "" };
+  });
+  const dec = (v) => v === "" || v == null ? "" : String(Math.round(Number(v) * 1000) / 1000).replace(".", ",");
+  const ordersFor = (sid) => ord.orders.filter((o) => o.status === "envoyee" && o.supplier_id === sid);
+  const ordOpts = (sid) => { const os = sid ? ordersFor(sid) : []; return `<option value="">Aucune, c'est une nouvelle livraison</option>${os.map((o, i) => `<option value="${esc(o.id)}" ${os.length === 1 && i === 0 ? "selected" : ""}>Commande du ${esc(new Date(o.sent_at || o.created_at).toLocaleDateString("fr-FR", { day: "numeric", month: "short" }))}</option>`).join("")}`; };
+  const head = [d.numero ? `Facture n° ${esc(d.numero)}` : "Facture", d.date ? `du ${esc(fmtDate(d.date))}` : "", d.total_ht ? `· total lu ${esc(fmtEur(d.total_ht))} HT` : d.total_ttc ? `· total lu ${esc(fmtEur(d.total_ttc))} TTC` : ""].filter(Boolean).join(" ");
+  sheet(`<h2>Vérifie la facture</h2><p class="hint" style="margin:0">${head}. Corrige ce qui ne va pas, puis valide.</p>
+    <div class="row2">
+      <label class="field">Fournisseur<select id="iv-sup">${ord.suppliers.map((s) => `<option value="${esc(s.id)}" ${sup?.id === s.id ? "selected" : ""}>${esc(s.name)}</option>`).join("")}<option value="new" ${sup ? "" : "selected"}>+ Nouveau fournisseur</option></select></label>
+      <label class="field" id="iv-supn-f" ${sup ? "hidden" : ""}>Nom du fournisseur<input id="iv-supn" maxlength="80" value="${esc(d.fournisseur || "")}"></label>
+    </div>
+    <label class="field">C'est la livraison de quelle commande ?<select id="iv-ord">${ordOpts(sup?.id)}</select></label>
+    <ul class="iv-lines">${lines.map((l, i) => `<li data-i="${i}">
+      <label class="iv-on"><input type="checkbox" class="iv-c" checked><span><b>${esc(l.label)}</b></span></label>
+      <div class="iv-grid">
+        <label class="field iv-wide">Produit<select class="iv-p"><option value="">+ Créer un nouveau produit</option>${prods.map((p) => `<option value="${esc(p.id)}" ${p.id === l.pid ? "selected" : ""}>${esc(p.name)} (${esc(p.unit)})</option>`).join("")}</select></label>
+        <label class="field iv-new iv-wide" ${l.pid ? "hidden" : ""}>Nom du produit<input class="iv-n" maxlength="80" value="${esc(l.name)}"></label>
+        <label class="field iv-new" ${l.pid ? "hidden" : ""}>Zone<select class="iv-z"><option value="">Sans zone</option>${stock.zones.map((z) => `<option value="${esc(z.id)}">${esc(z.name)}</option>`).join("")}</select></label>
+        <label class="field iv-new" ${l.pid ? "hidden" : ""}>Unité<select class="iv-uu">${UNITS.map((u) => `<option ${u === l.unit ? "selected" : ""}>${u}</option>`).join("")}</select></label>
+        <label class="field"><span>Quantité (<span class="iv-u">${esc(l.unit)}</span>)</span><input class="iv-q" inputmode="decimal" value="${esc(dec(l.qty))}"></label>
+        <label class="field"><span>Prix HT par <span class="iv-u">${esc(l.unit)}</span></span><input class="iv-pr" inputmode="decimal" value="${esc(dec(l.price))}"></label>
+        <label class="field">DLC (facultatif)<input class="iv-d" type="date"></label>
+      </div></li>`).join("")}</ul>
+    <p class="iv-total" id="iv-total"></p>
+    <button class="btn primary" id="iv-ok">Ajouter au stock</button>`, (box, close) => {
+    box.classList.add("wide");
+    const supSel = box.querySelector("#iv-sup");
+    supSel.addEventListener("change", () => {
+      box.querySelector("#iv-supn-f").hidden = supSel.value !== "new";
+      box.querySelector("#iv-ord").innerHTML = ordOpts(supSel.value === "new" ? null : supSel.value);
+    });
+    const rows = [...box.querySelectorAll(".iv-lines > li")];
+    const total = () => {
+      let t = 0;
+      for (const li of rows) { if (!li.querySelector(".iv-c").checked) continue; const q = num(li.querySelector(".iv-q").value), p = num(li.querySelector(".iv-pr").value); if (q > 0 && p >= 0) t += q * p; }
+      const ref = Number(d.total_ht) || 0, off = ref && Math.abs(t - ref) > 1;
+      box.querySelector("#iv-total").innerHTML = `Total : ${esc(fmtEur(t))} HT${ref ? `<small class="${off ? "neg" : "pos"}">${off ? `La facture dit ${esc(fmtEur(ref))} HT : vérifie les lignes` : "Pareil que sur la facture"}</small>` : ""}`;
+    };
+    for (const li of rows) {
+      const sel = li.querySelector(".iv-p"), setU = (u) => li.querySelectorAll(".iv-u").forEach((s) => { s.textContent = u; });
+      sel.addEventListener("change", () => {
+        const p = prod(sel.value);
+        li.querySelectorAll(".iv-new").forEach((x) => { x.hidden = !!p; });
+        setU(p ? p.unit : li.querySelector(".iv-uu").value);
+      });
+      li.querySelector(".iv-uu").addEventListener("change", (e) => { if (!sel.value) setU(e.target.value); });
+      li.querySelector(".iv-c").addEventListener("change", (e) => { li.classList.toggle("off", !e.target.checked); total(); });
+      li.querySelectorAll(".iv-q, .iv-pr").forEach((x) => x.addEventListener("input", total));
+    }
+    total();
+    box.querySelector("#iv-ok").addEventListener("click", async (e) => {
+      const out = [], seen = new Map();
+      for (const li of rows) {
+        if (!li.querySelector(".iv-c").checked) continue;
+        const pid = li.querySelector(".iv-p").value, q = num(li.querySelector(".iv-q").value), prRaw = li.querySelector(".iv-pr").value.trim(), pr = prRaw ? num(prRaw) : null;
+        const name = li.querySelector(".iv-n").value.trim(), dlc = li.querySelector(".iv-d").value || null;
+        if (!(q > 0)) return toast(`Quantité manquante pour « ${li.querySelector("b").textContent} »`);
+        if (pr != null && !(pr >= 0)) return toast(`Prix invalide pour « ${li.querySelector("b").textContent} »`);
+        if (!pid && !name) return toast("Donne un nom au nouveau produit");
+        if (pid && seen.has(pid)) { const o = seen.get(pid); o.qty += q; if (pr != null) o.price = pr; if (dlc && (!o.dlc || dlc < o.dlc)) o.dlc = dlc; continue; }
+        const row = pid ? { product_id: pid, qty: q, price: pr, dlc } : { product_id: null, name, unit: li.querySelector(".iv-uu").value, zone_id: li.querySelector(".iv-z").value || null, qty: q, price: pr, dlc };
+        if (pid) seen.set(pid, row);
+        out.push(row);
+      }
+      if (!out.length) return toast("Coche au moins une ligne");
+      const isNew = supSel.value === "new", supName = box.querySelector("#iv-supn").value.trim();
+      if (isNew && !supName) return toast("Indique le nom du fournisseur");
+      e.currentTarget.disabled = true;
+      const { data, error } = await sb.rpc("invoice_apply", { p_restaurant: state.rid, p_supplier: isNew ? null : supSel.value, p_supplier_name: isNew ? supName : null, p_order: box.querySelector("#iv-ord").value || null, p_ref: [d.numero, d.date ? fmtDate(d.date) : ""].filter(Boolean).join(" du ") || null, p_lines: out });
+      if (error) { e.currentTarget.disabled = false; return toast(frError(error)); }
+      close();
+      toast(`Facture ajoutée : ${out.length} produit${out.length > 1 ? "s" : ""} au stock${data?.hausses ? ` · ${data.hausses} prix en hausse` : ""}`);
+      onDone && onDone();
+    });
+  });
+}
+
+/* Idées de plat du jour par l'IA */
+async function aiIdeas(el, box, btn) {
+  btn.disabled = true; btn.textContent = "L'IA réfléchit…";
+  try {
+    const r = await callIA("idees");
+    const ideas = (r.data?.idees || []).slice(0, 3);
+    if (!ideas.length) throw new Error("L'IA n'a pas trouvé d'idée, réessaie.");
+    const list = document.createElement("div");
+    list.className = "stack";
+    list.innerHTML = `<p class="h-part">Idées de l'IA</p><ul class="h-sugg">${ideas.map((x, i) => `<li><span><b>${esc(x.nom)}</b><small>${esc((x.produits || []).join(", "))}</small>${x.pourquoi ? `<em class="hint">${esc(x.pourquoi)}</em>` : ""}</span><button class="btn primary small" data-ai="${i}">Choisir</button></li>`).join("")}</ul>`;
+    btn.replaceWith(list);
+    list.querySelectorAll("[data-ai]").forEach((b) => b.addEventListener("click", async () => {
+      b.disabled = true;
+      const idea = ideas[Number(b.dataset.ai)];
+      const { error } = await sb.from("daily_specials").upsert({ restaurant_id: state.rid, day: todayStr(), recipe_id: null, name: String(idea.nom).slice(0, 80), price: null }, { onConflict: "restaurant_id,day" });
+      if (error) { b.disabled = false; return toast(frError(error)); }
+      toast(`Plat du jour : ${idea.nom}`); renderHome(el);
+    }));
+  } catch (err) {
+    toast(err.message || "Erreur de l'IA");
+    btn.disabled = false; btn.innerHTML = `${svg("spark")}Idées de l'IA`;
+  }
 }
 
 /* Carte Commandes de l'accueil */
