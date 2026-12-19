@@ -11,6 +11,9 @@ Site : https://kuizo-app.github.io/
 - `app.js` : tout le fonctionnement (présentation, connexion, restaurant, équipe, rôles)
 - `config.js` : l'adresse du projet Supabase et la clé publique (publishable)
 - `schema.sql` : la base de données et ses règles de sécurité, à lancer dans Supabase > SQL Editor
+- `schema-stock.sql` : étape 2, le stock (à lancer après `schema.sql`)
+- `schema-commandes.sql` : étape 3, fournisseurs et commandes (à lancer après `schema-stock.sql`)
+- `schema-admin.sql` : outils réservés (resto démo, codes gratuits à vie), à lancer en dernier
 
 Ne mets jamais la clé « secret » ou « service_role » de Supabase dans ces fichiers.
 
