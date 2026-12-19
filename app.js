@@ -305,39 +305,238 @@ async function renderPage(page) {
 }
 
 /* ---------- Accueil ---------- */
+const home = { special: null, next: [], suggest: [] };
+
 async function renderHome(el) {
-  const m = me();
+  const m = me(), kitchen = m.role !== "salle", uid = state.session.user.id;
   const hour = new Date().getHours();
   const hi = hour < 5 || hour >= 18 ? "Bonsoir" : "Bonjour";
   const today = new Date().toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" });
-  const steps = ["La base : comptes, restaurant, équipe", "Le stock et les dates de péremption", "Fournisseurs et commandes", "Fiches techniques et coûts", "Planning de l'équipe", "Accueil du patron complet", "L'IA : factures et plat du jour", "Lancement"];
   el.innerHTML = `
     <section class="hello"><p>${esc(today.charAt(0).toUpperCase() + today.slice(1))}</p><h1>${hi} ${esc(m.display_name)}</h1><p>${esc(resto()?.name)}${resto()?.city ? " · " + esc(resto().city) : ""}</p></section>
-    <div class="grid2">
-      ${m.role !== "salle" ? `<div class="card stack"><h3>Stock</h3><div id="h-stock" class="hint">Chargement…</div><a class="btn ghost" href="#stock">Ouvrir le stock</a></div>` : ""}
-      ${m.role !== "salle" ? `<div class="card stack"><h3>Commandes</h3><div id="h-orders" class="hint">Chargement…</div><a class="btn ghost" href="#commandes">Ouvrir les commandes</a></div>` : ""}
-      <div class="card stack"><h3>Qui travaille aujourd'hui</h3><div class="empty"><strong>Le planning arrive à l'étape 5</strong><span>Tu verras ici l'équipe du jour, avec qui a déjà pointé.</span></div></div>
-      <div class="card stack"><h3>Plat du jour</h3><div class="empty"><strong>Bientôt proposé par l'IA</strong><span>Kuizo te suggérera des plats avec ce qu'il te reste en stock.</span></div></div>
-      ${m.role === "patron" ? `<div class="card stack"><h3>Ton équipe</h3><div id="h-team" class="hint">Chargement…</div><a class="btn ghost" href="#equipe">Gérer l'équipe</a></div>` : ""}
-      <div class="card stack"><h3>Kuizo se construit</h3><ul class="steps">${steps.map((s, i) => `<li class="${i <= 4 ? "done" : i === 5 ? "now" : ""}"><span class="dot">${i <= 4 ? svg("check").replace("<svg", '<svg width="14" height="14" stroke="currentColor" fill="none" stroke-width="3"') : i + 1}</span><span>${s}</span></li>`).join("")}</ul></div>
-    </div>`;
-  if (m.role !== "salle") {
-    loadOrders().catch(() => loadStock()).then(() => {
-      homeOrders();
-      const box = document.getElementById("h-stock"); if (!box) return;
+    <div id="h-body"><p class="hint">Chargement…</p></div>`;
+  const keep = pl.week;
+  pl.week = mondayOf(new Date());
+  const fail = (e) => (e instanceof Error ? e : new Error(e?.message || "Erreur"));
+  const [pe, sp, nx, ke] = await Promise.all([
+    loadPlanning().then(() => null, fail),
+    sb.from("daily_specials").select("*").eq("restaurant_id", state.rid).eq("day", todayStr()).maybeSingle(),
+    sb.from("shifts").select("*").eq("restaurant_id", state.rid).eq("user_id", uid).gte("day", todayStr()).order("day").order("start_time").limit(6),
+    kitchen ? loadOrders().then(async () => {
+      const [r, i] = await Promise.all([
+        sb.from("recipes").select("*").eq("restaurant_id", state.rid).order("name"),
+        sb.from("recipe_items").select("*").eq("restaurant_id", state.rid)
+      ]);
+      if (r.error) throw r.error;
+      if (i.error) throw i.error;
+      fic.recipes = r.data; fic.items = i.data;
+      return null;
+    }, fail).catch(fail) : null
+  ]);
+  pl.week = keep;
+  if (!document.getElementById("h-body")) return;
+  home.special = sp.error ? null : sp.data;
+  home.next = nx.error ? [] : nx.data;
+  home.errPlan = pe; home.errKitchen = ke;
+  drawHome(el);
+}
+
+/* Kuizo propose : les plats qui utilisent ce qui périme bientôt, faisables avec le stock */
+function suggestSpecials() {
+  const all = fic.recipes.filter((r) => r.kind === "plat" && itemsOf(r.id).length);
+  const mains = all.filter((r) => !r.category || r.category === "Plat");
+  const best = (list) => {
+    const out = [];
+    for (const r of list) {
+    const need = explode(r.id, 1);
+    const ids = Object.keys(need);
+    if (ids.some((id) => { const p = prod(id); return !p || p.total + 1e-9 < need[id] || (p.days != null && p.days < 0); })) continue;
+    const urgent = ids.map(prod).filter((p) => p.days != null && p.days <= 3).sort((a, b) => a.days - b.days);
+    const score = urgent.reduce((s, p) => s + (4 - p.days), 0);
+      out.push({ r, urgent, score, pct: ratioOf(r).pct });
+    }
+    return out.sort((a, b) => b.score - a.score || (a.pct ?? 999) - (b.pct ?? 999)).slice(0, 3);
+  };
+  const m = best(mains);
+  return m.length ? m : best(all);
+}
+const soonLabel = (p) => p.days === 0 ? "périme aujourd'hui" : p.days === 1 ? "périme demain" : `périme dans ${p.days} j`;
+
+function drawHome(el) {
+  const m = me(), role = m.role, isP = role === "patron", kitchen = role !== "salle", uid = state.session.user.id;
+  const body = el.querySelector("#h-body"), today = todayStr(), now = new Date();
+  const d = home.errPlan ? null : pl.d;
+  const cards = [];
+
+  /* Pointage + prochain service */
+  const o = d?.open, minsNow = now.getHours() * 60 + now.getMinutes();
+  const endM = (s) => { const [a, b] = s.start_time.split(":").map(Number), [c, e] = s.end_time.split(":").map(Number); const st = a * 60 + b; let en = c * 60 + e; if (en <= st) en += 1440; return en; };
+  const next = home.next.find((s) => s.day > today || endM(s) > minsNow);
+  const mineToday = home.next.filter((s) => s.day === today);
+  if (!isP || o || mineToday.length) {
+    const when = next ? (next.day === today ? "Aujourd'hui" : dayLabel(parseYmd(next.day))) : "";
+    cards.push(`<div class="card pl-clock h-clock">
+      <div><strong>${o ? `Arrivé à ${esc(new Date(o.clock_in).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" }))}` : next ? `Ton prochain service : ${esc(when)}` : "Ton prochain service"}</strong>
+        <small>${o ? `Tu es là depuis ${esc(fmtH((Date.now() - new Date(o.clock_in)) / 3600000))}` : next ? esc(shiftText(next)) : "Rien de prévu pour l'instant"}</small></div>
+      <button class="btn ${o ? "danger" : "primary"}" id="h-clock">${o ? "Je pars" : "J'arrive"}</button></div>`);
+  }
+
+  const grid = [];
+
+  /* Plat du jour du midi */
+  {
+    const s = home.special;
+    let inner = "";
+    if (s) {
+      const r = s.recipe_id ? recipeOf(s.recipe_id) : null, x = r && isP ? ratioOf(r) : null;
+      const who = d ? plName(s.chosen_by) : "";
+      inner = `<div class="h-special"><strong>${esc(s.name)}</strong>
+        ${s.price != null ? `<span class="h-price">${esc(fmtPrice(s.price))}</span>` : ""}</div>
+        ${isP && x && x.total > 0 ? `<p class="hint" style="margin:0">Coût ${esc(fmtPrice(x.total))} par assiette ${pctTag(r, x)}</p>` : ""}
+        <p class="hint" style="margin:0">Choisi par ${esc(who || "la cuisine")}</p>
+        ${kitchen ? `<button class="btn ghost small" id="h-sp-change">Changer de plat</button>` : ""}`;
+    } else if (!kitchen) {
+      inner = `<div class="empty"><strong>Pas encore choisi</strong><span>La cuisine choisit le plat du jour du midi.</span></div>`;
+    } else if (home.errKitchen) {
+      inner = `<p class="error">${esc(frError(home.errKitchen))}</p>`;
+    } else if (!fic.recipes.some((r) => r.kind === "plat")) {
+      inner = `<div class="empty"><strong>Pas encore de fiches</strong><span>Crée tes plats dans les fiches techniques : Kuizo te proposera un plat du jour avec ce qui périme bientôt.</span></div><a class="btn ghost" href="#fiches">Créer une fiche</a>`;
+    } else {
+      inner = spPicker();
+    }
+    grid.push(`<div class="card stack" id="h-sp"><h3>Plat du jour · midi</h3>${inner}</div>`);
+  }
+
+  /* Qui travaille aujourd'hui */
+  if (d) {
+    const sh = d.shifts.filter((s) => s.day === today).sort((a, b) => a.start_time.localeCompare(b.start_time));
+    const leaves = d.members.filter((mm) => onLeave(mm.user_id, today));
+    const ents = d.entries.filter((e) => ymd(new Date(e.clock_in)) === today);
+    const tagOf = (s) => {
+      if (!isP) return s.user_id === uid ? `<span class="tag info">Toi</span>` : "";
+      const es = ents.filter((e) => e.user_id === s.user_id);
+      const open = es.find((e) => !e.clock_out);
+      if (open) return `<span class="tag ok">Là depuis ${esc(hLabel(new Date(open.clock_in).toTimeString().slice(0, 5)))}</span>`;
+      if (es.length) return `<span class="tag info">Parti</span>`;
+      const [a, b] = s.start_time.split(":").map(Number);
+      return a * 60 + b < minsNow ? `<span class="tag bad">Pas encore arrivé</span>` : "";
+    };
+    const row = (s) => { const mm = d.members.find((x) => x.user_id === s.user_id); return `<li><span><b>${esc(plName(s.user_id))}</b> <small class="hint">${esc(posteOf(mm))} · ${esc(hLabel(s.start_time))}–${esc(hLabel(s.end_time))}</small></span>${tagOf(s)}</li>`; };
+    const midi = sh.filter((s) => partOf(s) === "midi"), soir = sh.filter((s) => partOf(s) === "soir");
+    const block = (t, l) => l.length ? `<p class="h-part">${t}</p><ul class="h-alerts">${l.map(row).join("")}</ul>` : "";
+    grid.push(`<div class="card stack"><h3>${isP ? "Qui travaille aujourd'hui" : "Qui bosse avec toi aujourd'hui"}</h3>
+      ${sh.length ? block("Midi", midi) + block("Soir", soir) : `<div class="empty"><strong>Personne sur le planning aujourd'hui</strong>${isP ? `<span>Pose les services dans le planning.</span>` : ""}</div>`}
+      ${leaves.length ? `<p class="hint" style="margin:0">En congé : ${leaves.map((x) => esc(x.display_name)).join(", ")}</p>` : ""}
+      <a class="btn ghost" href="#planning">Ouvrir le planning</a></div>`);
+  } else {
+    grid.push(`<div class="card stack"><h3>Qui travaille aujourd'hui</h3><p class="error">${esc(frError(home.errPlan))}</p></div>`);
+  }
+
+  /* Patron : ce qu'il y a à valider */
+  if (isP && d) {
+    const waitL = d.leaves.filter((l) => l.status === "attente").length, sw = d.swaps.length;
+    const items = [
+      waitL ? `<li><a href="#planning" data-pltab="demandes">Congés à valider</a><span class="tag warn">${waitL}</span></li>` : "",
+      sw ? `<li><a href="#planning" data-pltab="demandes">Échanges de service à valider</a><span class="tag warn">${sw}</span></li>` : ""
+    ].join("");
+    grid.push(`<div class="card stack"><h3>À valider</h3>${items ? `<ul class="h-alerts">${items}</ul>` : ""}<div id="h-orders"></div></div>`);
+  }
+
+  /* Stock : patron et cuisine */
+  if (kitchen) grid.push(`<div class="card stack"><h3>Stock</h3><div id="h-stock" class="hint"></div><a class="btn ghost" href="#stock">Ouvrir le stock</a></div>`);
+  if (role === "cuisine") grid.push(`<div class="card stack"><h3>Commandes</h3><div id="h-orders" class="hint"></div><a class="btn ghost" href="#commandes">Ouvrir les commandes</a></div>`);
+
+  /* Patron : les chiffres */
+  if (isP) grid.push(`<div class="card stack"><h3>Les chiffres</h3>${homeStats(d)}</div>`);
+
+  if (isP) {
+    const steps = ["La base : comptes, restaurant, équipe", "Le stock et les dates de péremption", "Fournisseurs et commandes", "Fiches techniques et coûts", "Planning de l'équipe", "Accueil du patron complet", "L'IA : factures et plat du jour", "Lancement"];
+    grid.push(`<div class="card stack"><h3>Kuizo se construit</h3><ul class="steps">${steps.map((s, i) => `<li class="${i <= 5 ? "done" : i === 6 ? "now" : ""}"><span class="dot">${i <= 5 ? svg("check").replace("<svg", '<svg width="14" height="14" stroke="currentColor" fill="none" stroke-width="3"') : i + 1}</span><span>${s}</span></li>`).join("")}</ul></div>`);
+  }
+
+  body.innerHTML = cards.join("") + `<div class="grid2">${grid.join("")}</div>`;
+
+  /* Remplissage stock / commandes */
+  if (kitchen && !home.errKitchen) {
+    homeOrders();
+    const ob = document.getElementById("h-orders");
+    if (isP && ob) {
+      if (/Rien à commander/.test(ob.textContent)) ob.innerHTML = ob.previousElementSibling?.matches("ul") ? "" : `<span class="tag ok">Rien à valider</span>`;
+      else ob.insertAdjacentHTML("afterbegin", `<p class="h-part"><a href="#commandes">Commandes</a></p>`);
+    }
+    const box = document.getElementById("h-stock");
+    if (box) {
       const { soon, low } = stockAlerts();
       box.innerHTML = !stock.products.length ? "Aucun produit pour l'instant." : !soon.length && !low.length ? `<span class="tag ok">Tout est en ordre</span> ${stock.products.length} produits suivis.`
         : `<ul class="h-alerts">${soon.slice(0, 4).map((p) => `<li><span>${esc(p.name)}</span>${statusTag(p)}</li>`).join("")}${low.filter((p) => !soon.includes(p)).slice(0, 4).map((p) => `<li><span>${esc(p.name)}</span><span class="tag bad">${esc(fmtQty(p.total))} / ${esc(fmtQty(p.min_qty))} ${esc(p.unit)}</span></li>`).join("")}</ul>`;
-    }).catch(() => { const box = document.getElementById("h-stock"); if (box) box.textContent = "Impossible de charger le stock."; });
+    }
+  } else if (kitchen) {
+    const box = document.getElementById("h-stock"); if (box) box.innerHTML = `<p class="error">${esc(frError(home.errKitchen))}</p>`;
   }
-  if (m.role === "patron") {
-    const [{ count: nm }, { count: ni }] = await Promise.all([
-      sb.from("members").select("*", { count: "exact", head: true }).eq("restaurant_id", state.rid),
-      sb.from("invitations").select("*", { count: "exact", head: true }).eq("restaurant_id", state.rid)
-    ]);
-    const box = document.getElementById("h-team");
-    if (box) box.textContent = `${nm ?? 0} membre${nm > 1 ? "s" : ""}${ni ? `, ${ni} invitation${ni > 1 ? "s" : ""} en attente` : ""}.`;
+
+  body.querySelectorAll("[data-pltab]").forEach((a) => a.addEventListener("click", () => { pl.tab = a.dataset.pltab; pl.week = null; }));
+  body.querySelector("#h-clock")?.addEventListener("click", async (e) => {
+    e.currentTarget.disabled = true;
+    const { data, error } = await sb.rpc(o ? "clock_out" : "clock_in", { p_restaurant: state.rid });
+    if (error) { toast(frError(error)); return renderHome(el); }
+    toast(`${o ? "Départ" : "Arrivée"} notée à ${new Date(data).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}`);
+    renderHome(el);
+  });
+  body.querySelector("#h-sp-change")?.addEventListener("click", () => {
+    const box = body.querySelector("#h-sp");
+    box.innerHTML = `<h3>Plat du jour · midi</h3>${spPicker(true)}`;
+    wireSpPicker(el, box);
+  });
+  const spBox = body.querySelector("#h-sp");
+  if (spBox && spBox.querySelector("[data-sp], #sp-other")) wireSpPicker(el, spBox);
+}
+
+function spPicker(changing = false) {
+  const sug = suggestSpecials(), plats = fic.recipes.filter((r) => r.kind === "plat");
+  const any = sug.some((x) => x.urgent.length);
+  return `<p class="hint" style="margin:0">${any ? "Kuizo te propose des plats qui utilisent ce qui périme bientôt :" : sug.length ? "Rien ne périme bientôt. Voici des plats que tu peux faire avec ton stock :" : "Aucune fiche n'est faisable avec le stock actuel. Choisis quand même un plat :"}</p>
+    ${sug.length ? `<ul class="h-sugg">${sug.map((x) => `<li><span><b>${esc(x.r.name)}</b>${x.urgent.length ? `<small>${x.urgent.slice(0, 3).map((p) => `${esc(p.name)} (${esc(soonLabel(p))})`).join(", ")}</small>` : x.r.price ? `<small>${esc(fmtPrice(x.r.price))}</small>` : ""}</span><button class="btn primary small" data-sp="${esc(x.r.id)}">Choisir</button></li>`).join("")}</ul>` : ""}
+    <form class="o-addp" id="sp-other"><select id="sp-sel" aria-label="Autre plat"><option value="">Autre plat…</option>${plats.map((r) => `<option value="${esc(r.id)}">${esc(r.name)}</option>`).join("")}</select><button class="btn ghost small">Choisir</button></form>
+    ${changing ? `<div class="btns"><button type="button" class="btn ghost small" id="sp-none">Pas de plat du jour aujourd'hui</button></div>` : ""}`;
+}
+
+function wireSpPicker(el, box) {
+  const pick = async (rid) => {
+    const r = recipeOf(rid); if (!r) return;
+    const { error } = await sb.from("daily_specials").upsert({ restaurant_id: state.rid, day: todayStr(), recipe_id: rid, name: r.name, price: r.price }, { onConflict: "restaurant_id,day" });
+    if (error) return toast(frError(error));
+    toast(`Plat du jour : ${r.name}`); renderHome(el);
+  };
+  box.querySelectorAll("[data-sp]").forEach((b) => b.addEventListener("click", () => { b.disabled = true; pick(b.dataset.sp); }));
+  box.querySelector("#sp-other")?.addEventListener("submit", (e) => { e.preventDefault(); const v = box.querySelector("#sp-sel").value; if (!v) return toast("Choisis un plat dans la liste"); pick(v); });
+  box.querySelector("#sp-none")?.addEventListener("click", async () => {
+    const { error } = await sb.from("daily_specials").delete().eq("restaurant_id", state.rid).eq("day", todayStr());
+    if (error) return toast(frError(error));
+    renderHome(el);
+  });
+}
+
+/* Les 4 chiffres du patron */
+function homeStats(d) {
+  const month = todayStr().slice(0, 7);
+  const spent = ord.orders.filter((o) => o.status === "recue" && o.received_at && o.received_at.slice(0, 7) === month).reduce((t, o) => t + Number(o.total || 0), 0);
+  let planned = 0, done = 0;
+  if (d) {
+    planned = d.shifts.reduce((t, s) => t + shiftHours(s), 0);
+    const mon = ymd(mondayOf(new Date())), sun = ymd(addDays(mondayOf(new Date()), 6));
+    done = d.entries.filter((e) => { const k = ymd(new Date(e.clock_in)); return k >= mon && k <= sun; }).reduce((t, e) => t + ((e.clock_out ? new Date(e.clock_out) : new Date()) - new Date(e.clock_in)) / 3600000, 0);
   }
+  const pcts = fic.recipes.filter((r) => r.kind === "plat").map(ratioOf).filter((x) => x.pct != null && x.total > 0).map((x) => x.pct);
+  const avg = pcts.length ? pcts.reduce((a, b) => a + b, 0) / pcts.length : null;
+  let value = 0, noPrice = 0;
+  for (const p of stock.products) { if (p.total <= 0) continue; if (p.price == null) noPrice++; else value += p.total * Number(p.price); }
+  const tile = (label, val, sub, href) => `<a class="h-stat" href="${href}"><small>${label}</small><strong>${val}</strong>${sub ? `<span>${sub}</span>` : ""}</a>`;
+  return `<div class="h-stats">
+    ${tile("Dépenses du mois", esc(fmtPrice(spent)), "commandes reçues", "#commandes")}
+    ${tile("Heures cette semaine", esc(fmtH(done)), `pointées sur ${esc(fmtH(planned))} prévues`, "#planning")}
+    ${tile("Coût matière moyen", avg == null ? "—" : `<span class="${avg > costTarget() ? "neg" : "pos"}">${esc(fmtPct(avg))}</span>`, avg == null ? "pas encore de plat avec prix" : `objectif ${esc(fmtPct(costTarget()))}`, "#fiches")}
+    ${tile("Valeur du stock", esc(fmtPrice(value)), noPrice ? `${noPrice} produit${noPrice > 1 ? "s" : ""} sans prix` : "au prix d'achat", "#stock")}
+  </div>`;
 }
 
 /* ---------- Pages à venir ---------- */
