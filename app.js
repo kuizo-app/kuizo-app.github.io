@@ -691,8 +691,10 @@ const MOIS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", 
 const fmtLongDate = (v) => { if (!v) return ""; const d = parseYmd(v); return d.toLocaleDateString("fr-FR", { weekday: "short", day: "numeric", month: "long", year: d.getFullYear() !== new Date().getFullYear() ? "numeric" : undefined }); };
 const fmtHM = (v) => { if (!v) return ""; const [h, m] = v.split(":"); return `${Number(h)} h ${m}`; };
 let kzPop = null;
-function closePop() { if (kzPop) { kzPop.remove(); kzPop = null; document.removeEventListener("pointerdown", popOutside, true); window.removeEventListener("resize", closePop); } }
-function popOutside(e) { if (kzPop && !kzPop.contains(e.target) && !e.target.closest(".kz-pick")) closePop(); }
+function closePop() { if (kzPop) { kzPop.remove(); kzPop = null; document.removeEventListener("pointerdown", popOutside, true); window.removeEventListener("resize", popMoved); window.removeEventListener("scroll", popMoved, true); } }
+/* La page bouge sous le menu : on le ferme, sauf si on est en train d'écrire dedans */
+function popMoved(e) { if (kzPop && !kzPop.contains(document.activeElement) && !(e.target instanceof Node && kzPop.contains(e.target))) closePop(); }
+function popOutside(e) { if (kzPop && !kzPop.contains(e.target) && !e.target.closest(".kz-pick, select")) closePop(); }
 function openPop(anchor, html, wire) {
   closePop();
   const p = document.createElement("div");
@@ -704,7 +706,7 @@ function openPop(anchor, html, wire) {
   const h = p.offsetHeight, below = window.innerHeight - r.bottom;
   p.style.top = (below > h + 12 || below > r.top ? r.bottom + 6 : r.top - h - 6) + "px";
   wire(p);
-  setTimeout(() => { document.addEventListener("pointerdown", popOutside, true); window.addEventListener("resize", closePop); });
+  setTimeout(() => { document.addEventListener("pointerdown", popOutside, true); if (kzPop === p) { window.addEventListener("resize", popMoved); window.addEventListener("scroll", popMoved, true); } });
   return p;
 }
 const setVal = (input, v) => { input.value = v; input.dispatchEvent(new Event("input", { bubbles: true })); input.dispatchEvent(new Event("change", { bubbles: true })); };
@@ -772,6 +774,70 @@ function enhanceFields(root = document) {
   });
 }
 new MutationObserver(() => { clearTimeout(enhanceFields.t); enhanceFields.t = setTimeout(() => enhanceFields(), 0); }).observe(document.documentElement, { childList: true, subtree: true });
+
+/* Menus déroulants : le nôtre à la place de celui du navigateur */
+function openMenu(sel, touch) {
+  if (sel.disabled || !sel.options.length) return;
+  const long = sel.options.length > 8;
+  let at = -1;
+  const p = openPop(sel, `${long ? `<div class="kz-find"><input type="text" placeholder="Rechercher" aria-label="Rechercher dans la liste" autocomplete="off" spellcheck="false"></div>` : ""}<div class="kz-opts" role="listbox"></div>`, (pp) => pp.classList.add("kz-menu"));
+  const box = p.querySelector(".kz-opts"), find = p.querySelector("input");
+  const btns = () => [...box.querySelectorAll("button:not(:disabled)")];
+  const mark = (i) => { const b = btns(); if (!b.length) { at = -1; return; } at = (i + b.length) % b.length; b.forEach((x, n) => x.classList.toggle("on", n === at)); b[at].scrollIntoView({ block: "nearest" }); };
+  const draw = (q = "") => {
+    let html = "", group = null;
+    [...sel.options].forEach((o, i) => {
+      if (o.hidden || (o.value === "" && o.text.endsWith("…")) || (q && !normTxt(o.text).includes(q))) return;
+      const g = o.parentElement.tagName === "OPTGROUP" ? o.parentElement.label : null;
+      if (g !== group) { group = g; if (g) html += `<p>${esc(g)}</p>`; }
+      const on = i === sel.selectedIndex;
+      html += `<button type="button" role="option" tabindex="-1" data-i="${i}" aria-selected="${on}" class="${o.value === "" ? "ph" : ""}" ${o.disabled ? "disabled" : ""}><span>${esc(o.text)}</span>${on ? svg("check") : ""}</button>`;
+    });
+    box.innerHTML = html || `<p>Rien à ce nom.</p>`;
+    mark(q ? 0 : Math.max(0, btns().findIndex((b) => Number(b.dataset.i) === sel.selectedIndex)));
+  };
+  const place = () => {
+    const r = sel.getBoundingClientRect(), w = Math.min(Math.max(r.width, long ? 260 : 190), innerWidth - 16), below = innerHeight - r.bottom - 14, above = r.top - 14;
+    p.style.width = w + "px";
+    p.style.left = Math.max(8, Math.min(r.left, innerWidth - w - 8)) + "px";
+    p.style.maxHeight = Math.min(340, Math.max(below, above)) + "px";
+    const down = below >= p.offsetHeight || below >= above;
+    p.style.top = down ? r.bottom + 6 + "px" : "auto";
+    p.style.bottom = down ? "auto" : innerHeight - r.top + 6 + "px";
+  };
+  const close = () => { closePop(); if (sel.isConnected) sel.focus({ preventScroll: true }); };
+  const pick = (b) => { if (!b) return; const i = Number(b.dataset.i), changed = i !== sel.selectedIndex; close(); if (changed) { sel.selectedIndex = i; sel.dispatchEvent(new Event("input", { bubbles: true })); sel.dispatchEvent(new Event("change", { bubbles: true })); } };
+  p.menuFor = sel;
+  p.menuKey = (e) => {
+    const k = e.key;
+    if (k === "ArrowDown") mark(at + 1); else if (k === "ArrowUp") mark(at - 1); else if (k === "Home" && !find) mark(0); else if (k === "End" && !find) mark(-1);
+    else if (k === "Enter" || (k === " " && !find)) pick(btns()[at]);
+    else if (k === "Escape") close();
+    else if (k === "Tab") { closePop(); return; }
+    else if (!find && k.length === 1 && !e.ctrlKey && !e.metaKey) { const b = btns(), n = b.findIndex((x, i) => i > at && normTxt(x.textContent).startsWith(normTxt(k))); mark(n >= 0 ? n : Math.max(0, b.findIndex((x) => normTxt(x.textContent).startsWith(normTxt(k))))); }
+    else return;
+    e.preventDefault(); e.stopImmediatePropagation();
+  };
+  box.addEventListener("click", (e) => pick(e.target.closest("button")));
+  box.addEventListener("pointermove", (e) => { const n = btns().indexOf(e.target.closest("button")); if (n >= 0 && n !== at) { at = n; btns().forEach((x, i) => x.classList.toggle("on", i === n)); } });
+  find?.addEventListener("input", () => draw(normTxt(find.value.trim())));
+  draw(); place(); mark(at);
+  if (find && !touch) find.focus({ preventScroll: true });
+}
+const toggleMenu = (sel, touch) => { if (kzPop?.menuFor === sel) return closePop(); sel.focus({ preventScroll: true }); openMenu(sel, touch); };
+document.addEventListener("mousedown", (e) => { const s = e.target.closest?.("select"); if (!s || e.button) return; e.preventDefault(); toggleMenu(s); }, true);
+let selTouch = null;
+document.addEventListener("touchstart", (e) => { const s = e.target.closest?.("select"), t = e.touches[0]; selTouch = s ? { s, x: t.clientX, y: t.clientY } : null; }, { capture: true, passive: true });
+document.addEventListener("touchend", (e) => {
+  if (!selTouch) return;
+  const { s, x, y } = selTouch, t = e.changedTouches[0]; selTouch = null;
+  if (Math.hypot(t.clientX - x, t.clientY - y) > 10) return;
+  e.preventDefault(); toggleMenu(s, true);
+}, { capture: true, passive: false });
+document.addEventListener("keydown", (e) => {
+  if (kzPop?.menuKey) return kzPop.menuKey(e);
+  if (e.target.tagName === "SELECT" && ["ArrowDown", "ArrowUp", "Enter", " "].includes(e.key)) { e.preventDefault(); openMenu(e.target); }
+}, true);
 
 /* Liste de propositions sous un champ texte (tu tapes « marg », ça propose « Margarine ») */
 function combo(input, getItems, onPick) {
