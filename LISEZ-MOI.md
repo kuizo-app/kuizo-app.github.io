@@ -9,6 +9,7 @@ Site : https://kuizo-app.github.io/
 - `index.html` : la page du site, avec l'animation d'ouverture
 - `style.css` : le design (palette Potager : vert forêt, menthe, corail)
 - `app.js` : tout le fonctionnement (présentation, connexion, restaurant, équipe, rôles)
+- `vitrine.js` et `vitrine.css` : la page de présentation, avec la démo jouable
 - `config.js` : l'adresse du projet Supabase et la clé publique (publishable)
 - `schema.sql` : la base de données et ses règles de sécurité, à lancer dans Supabase > SQL Editor
 - `schema-stock.sql` : étape 2, le stock (à lancer après `schema.sql`)
