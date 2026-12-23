@@ -144,7 +144,7 @@ const DAY = [
   { t: 450, title: "La livraison arrive", soon: true, text: "Prends la facture en photo. Kuizo lit chaque ligne, range les produits dans le stock et met tes prix d'achat à jour. Tu vérifies, tu valides.",
     v: `<div class="d-bill"><p>Metro<small>Facture F-2291</small></p><ul>${row(.15, "CREME LIQ 35% 1L", "x 6")}${row(.3, "FARINE T55 SAC 5KG", "x 4")}${row(.45, "BEURRE DOUX 1KG", "x 2")}</ul></div>
       <ul class="d-list">${row(.25, "Crème liquide 35 %", "+ 6 L")}${row(.4, "Farine T55", "+ 20 kg")}${row(.55, "Beurre doux", "+ 2 kg")}</ul>` },
-  { t: 600, title: "Le chef choisit le plat du jour", text: "Kuizo regarde ce qui périme et ressort tes fiches techniques qui l'utilisent, avec le coût de l'assiette. Le plat choisi s'affiche chez toute l'équipe.",
+  { t: 600, title: "Le chef choisit le plat du jour", text: "Kuizo regarde ce qui périme et ressort tes plats qui l'utilisent, avec le coût de l'assiette. Le plat choisi s'affiche chez toute l'équipe.",
     v: `<div class="d-dish"><small>Plat du jour, midi</small><strong>Tarte fine tomates et Saint-Marcellin</strong></div>
       <ul class="d-list">${row(.2, "Le Saint-Marcellin périme dans", "2 jours")}${row(.35, "Coût de l'assiette", "1,92 €")}${row(.5, "Prix de vente", "12,00 €")}${row(.6, "Coût matière", "17,6 %", "good")}</ul>` },
   { t: 705, title: "L'équipe pointe en arrivant", text: "Un bouton sur le téléphone de chacun. Tu vois qui est là, qui est en retard, et les heures se comptent toutes seules jusqu'à l'export pour la paie.",
@@ -196,14 +196,14 @@ root.innerHTML = `<div class="v">
   <section class="v-roles"><div class="v-in">
     <h2>Chacun voit ce qui le concerne, rien de plus.</h2>
     <dl><div><dt>Le patron</dt><dd>Tout le restaurant : les chiffres du mois, les congés à valider, les exports pour la paie et le comptable.</dd></div>
-    <div><dt>La cuisine</dt><dd>Le stock, les commandes, les fiches techniques, le plat du jour et son planning.</dd></div>
+    <div><dt>La cuisine</dt><dd>Le stock, les commandes, le menu et le coût des plats, le plat du jour et son planning.</dd></div>
     <div><dt>La salle</dt><dd>Son planning, ses congés, le pointage, le plat du jour et l'inventaire du bar.</dd></div></dl>
   </div></section>
 
   <section class="v-menu" id="tarifs"><div class="v-card">
     <h2>La carte</h2>
     <div class="v-per" role="group" aria-label="Paiement"><button type="button" data-per="mois" aria-pressed="true">Au mois</button><button type="button" data-per="an" aria-pressed="false">À l'année, 2 mois offerts</button></div>
-    <ul>${dish("essentiel", plans.essentiel.name, "Stock et dates de péremption, scan des codes-barres, commandes aux fournisseurs, fiches techniques, inventaire, planning, pointage, exports.")}
+    <ul>${dish("essentiel", plans.essentiel.name, "Stock et dates de péremption, scan des codes-barres, commandes aux fournisseurs, coût des plats, carte en ligne avec QR code, inventaire, planning, pointage, exports.")}
     ${dish("pro", plans.pro.name + soon, "Tout Essentiel, avec l'IA qui lit tes factures en photo et invente des plats du jour avec ce qui te reste.")}</ul>
     <p class="v-foot">Prix par restaurant, toute l'équipe comprise. Sans engagement.<br>TVA non applicable, art. 293 B du CGI.</p>
     <a class="btn primary" href="#inscription">Commencer l'essai de 14 jours</a>
