@@ -16,7 +16,8 @@ Site : https://kuizo-app.github.io/
 - `schema-commandes.sql` : étape 3, fournisseurs et commandes (à lancer après `schema-stock.sql`)
 - `schema-admin.sql` : outils réservés (resto démo, codes gratuits à vie)
 - `schema-postes.sql` : les postes de l'équipe (cuisinier, serveur, autre)
-- `schema-fiches.sql` : étape 4, fiches techniques et coûts
+- `schema-fiches.sql` : étape 4, plats, recettes et coûts
+- `schema-cartes.sql` : cartes du resto (PDF ou photos) et QR code des clients
 - `schema-planning.sql` : étape 5, planning, dispos, congés, échanges, pointage
 - `schema-accueil.sql` : étape 6, plat du jour du midi
 - `schema-ia.sql` : étape 7, ce que coûte l'IA et l'entrée des factures lues
@@ -39,11 +40,12 @@ Ne mets jamais la clé « secret » ou « service_role » de Supabase dans ces f
 6. Page Équipe : inviter, changer un rôle, retirer quelqu'un
 7. Stock : produits, scan du code-barres, dates de péremption, alertes
 8. Fournisseurs et commandes : panier à racheter, envoi par WhatsApp, SMS ou e-mail, réception, dépenses
-9. Fiches techniques : coût de chaque plat, sous-recettes, objectif de coût matière
+9. Menu, onglet Plats : coût de chaque plat, sous-recettes, objectif de coût matière
 10. Planning : semaine, services types, contrats, dispos, congés, échanges, pointage
 11. Accueil : qui travaille aujourd'hui, à valider, chiffres du patron, plat du jour du midi proposé par Kuizo
 12. IA (formule Pro) : facture en photo ou PDF (stock, prix, dépenses, commande cochée) et idées de plat du jour, 3 € maximum par jour et par restaurant
-13. Essai gratuit de 14 jours, formules Essentiel (19 €/mois) et Pro (39 €/mois), paiement Stripe, pages légales
+13. Menu, onglet Cartes : cartes en PDF ou en photo, visibles par l'équipe, et par les clients avec un QR code qui ne change jamais
+14. Essai gratuit de 14 jours, formules Essentiel (19 €/mois) et Pro (39 €/mois), paiement Stripe, pages légales
 
 ## Réglages Supabase
 
