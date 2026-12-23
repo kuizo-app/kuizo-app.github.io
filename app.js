@@ -68,6 +68,7 @@ const icons = {
   dl: '<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>',
   clip: '<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V3h6v1M9 10h6M9 14h6M9 18h3"/>',
   search: '<circle cx="11" cy="11" r="7"/><path d="M16.5 16.5L21 21"/>',
+  qr: '<path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h2v2h-2zM18 18h2v2h-2zM18 14h2M14 18v2"/>',
   scan: '<path d="M4 7V5a1 1 0 0 1 1-1h2M17 4h2a1 1 0 0 1 1 1v2M20 17v2a1 1 0 0 1-1 1h-2M7 20H5a1 1 0 0 1-1-1v-2"/><path d="M8 8v8M11 8v8M14 8v8M17 8v8"/>'
 };
 const svg = (name) => `<svg viewBox="0 0 24 24" aria-hidden="true">${icons[name]}</svg>`;
@@ -77,7 +78,8 @@ const PAGES = [
   { id: "accueil", label: "Accueil", icon: "home", roles: ["patron", "cuisine", "salle"] },
   { id: "stock", label: "Stock", icon: "box", roles: ["patron", "cuisine"], text: "Ajoute tes produits à la main ou en scannant le code-barres, suis les dates de péremption et reçois une alerte avant qu'un produit manque." },
   { id: "commandes", label: "Commandes", icon: "truck", roles: ["patron", "cuisine"], text: "Kuizo prépare la commande de chaque fournisseur avec ce qu'il faut racheter, tu l'envoies par WhatsApp, SMS ou e-mail, et la livraison entre dans le stock." },
-  { id: "fiches", label: "Fiches techniques", short: "Fiches", icon: "book", roles: ["patron", "cuisine"], text: "Note les ingrédients de chaque plat : Kuizo calcule le coût de la portion, ta marge, et te prévient quand un plat coûte trop cher." },
+  { id: "fiches", label: "Plats", group: "Menu", groupIcon: "book", icon: "book", roles: ["patron", "cuisine"], text: "Note les ingrédients de chaque plat : Kuizo calcule le coût de la portion, ta marge, et te prévient quand un plat coûte trop cher." },
+  { id: "cartes", label: "Menu", sub: "Cartes", icon: "book", roles: ["patron", "cuisine", "salle"], parent: "fiches" },
   { id: "inventaire", label: "Inventaire", icon: "clip", roles: ["patron", "cuisine", "salle"], parent: "stock" },
   { id: "planning", label: "Planning", group: "Équipe", groupIcon: "team", icon: "cal", roles: ["patron", "cuisine", "salle"], text: "Le planning de la semaine, les dispos de chacun, les congés, les échanges de services et le pointage." },
   { id: "equipe", label: "Équipe", sub: "Membres", icon: "team", roles: ["patron"], parent: "planning" },
@@ -322,6 +324,7 @@ async function renderPage(page) {
   if (page.id === "stock") return renderStock(el);
   if (page.id === "commandes") return renderOrders(el);
   if (page.id === "fiches") return renderFiches(el);
+  if (page.id === "cartes") return renderCartes(el);
   if (page.id === "planning") return renderPlanning(el);
   if (page.id === "inventaire") return renderInventaire(el);
   if (page.id === "exports") return renderExports(el);
@@ -343,14 +346,16 @@ async function openSearch() {
   if (document.querySelector(".q-bg") || document.querySelector(".sheet-bg") || !me()) return;
   closePop();
   const role = myRole(), kitchen = role !== "salle", isP = role === "patron", open = accessOf() !== "fini";
-  const pages = PAGES.filter((p) => p.roles.includes(role)).map((p) => ({ t: p.label, s: "Page", i: p.icon, k: "", go: () => goTo(p.id) }));
+  const pages = PAGES.filter((p) => p.roles.includes(role)).map((p) => ({ t: p.sub || p.label, s: "Page", i: p.icon, k: p.id === "cartes" ? "menu carte qr code pdf" : p.id === "fiches" ? "menu fiches techniques recettes" : "", go: () => goTo(p.id) }));
   const acts = !open ? [] : [
     kitchen && { t: "Ajouter un produit", s: "Stock", i: "box", k: "nouveau creer", go: () => goTo("stock", (el) => productForm(el)) },
     kitchen && { t: "Scanner un code-barres", s: "Stock", i: "scan", k: "scan", go: () => goTo("stock", (el) => scanFlow(el)) },
     kitchen && { t: "Lire une facture", s: "Stock", i: "cam", k: "photo ia livraison", go: () => goTo("stock", (el) => invoiceFlow(() => refresh(el))) },
     kitchen && { t: "Voir ce qu'il faut commander", s: "Commandes", i: "truck", k: "racheter acheter manque", go: () => { ord.tab = "acommander"; goTo("commandes"); } },
     kitchen && { t: "Ajouter un fournisseur", s: "Commandes", i: "phone", k: "nouveau creer", go: () => { ord.tab = "fournisseurs"; goTo("commandes", (el) => supplierForm(el)); } },
-    kitchen && { t: "Créer un plat", s: "Fiches techniques", i: "book", k: "nouvelle fiche recette ajouter", go: () => goTo("fiches", (el) => newRecipe(el, "plat")) },
+    kitchen && { t: "Créer un plat", s: "Menu", i: "book", k: "nouvelle fiche recette ajouter", go: () => goTo("fiches", (el) => newRecipe(el, "plat")) },
+    kitchen && { t: "Ajouter une carte", s: "Menu", i: "book", k: "pdf photo menu midi soir vins", go: () => goTo("cartes", (el) => carteForm(el)) },
+    { t: "Voir le QR code de la carte", s: "Menu", i: "qr", k: "clients scanner menu imprimer affichette", go: () => goTo("cartes", () => qrSheet()) },
     isP && { t: "Voir les demandes de congé", s: "Planning", i: "cal", k: "conges echange valider absence", go: () => { pl.tab = "demandes"; goTo("planning"); } },
     !isP && { t: "Demander un congé", s: "Planning", i: "cal", k: "conges absence dispo vacances", go: () => { pl.tab = "dispos"; goTo("planning"); } },
     isP && { t: "Télécharger les heures pour la paie", s: "Exports", i: "dl", k: "excel pdf salaire comptable", go: () => goTo("exports") }
@@ -399,7 +404,7 @@ async function openSearch() {
     data = [
       ...stock.products.map((p) => ({ t: p.name, s: `En stock : ${fmtQty(p.total)} ${p.unit}`, i: "box", k: "produit " + normTxt(p.supplier), tag: p.status && p.status !== "ok" ? statusTag(p) : "", go: () => goTo("stock", (el) => { const x = prod(p.id); if (x) productDetail(el, x); }) })),
       ...ord.suppliers.map((s) => ({ t: s.name, s: "Fournisseur", i: "truck", k: "commande commander fournisseur contact", go: () => { ord.tab = "fournisseurs"; goTo("commandes", (el) => { const x = supplierOf(s.id); if (x) supplierDetail(el, x); }); } })),
-      ...(r.data || []).map((x) => ({ t: x.name, s: x.kind === "sous" ? "Sous-recette" : "Fiche technique", i: "book", k: "plat recette cout prix", go: () => goTo("fiches", (el) => openRecipe(el, x.id)) }))
+      ...(r.data || []).map((x) => ({ t: x.name, s: x.kind === "sous" ? "Sous-recette" : "Plat", i: "book", k: "plat recette cout prix", go: () => goTo("fiches", (el) => openRecipe(el, x.id)) }))
     ];
     if (bg.isConnected && inp.value.trim()) draw();
   } catch { /* les pages et les actions restent disponibles */ }
@@ -538,7 +543,7 @@ function drawHome(el) {
     } else if (home.errKitchen) {
       inner = `<p class="error">${esc(frError(home.errKitchen))}</p>`;
     } else if (!fic.recipes.some((r) => r.kind === "plat")) {
-      inner = `<div class="empty"><strong>Pas encore de fiches</strong><span>Crée tes plats dans les fiches techniques : Kuizo te proposera un plat du jour avec ce qui périme bientôt.</span></div><a class="btn ghost" href="#fiches">Créer une fiche</a>`;
+      inner = `<div class="empty"><strong>Pas encore de plats</strong><span>Crée tes plats dans le Menu : Kuizo te proposera un plat du jour avec ce qui périme bientôt.</span></div><a class="btn ghost" href="#fiches">Créer une fiche</a>`;
     } else {
       inner = spPicker();
     }
@@ -691,7 +696,52 @@ const MOIS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", 
 const fmtLongDate = (v) => { if (!v) return ""; const d = parseYmd(v); return d.toLocaleDateString("fr-FR", { weekday: "short", day: "numeric", month: "long", year: d.getFullYear() !== new Date().getFullYear() ? "numeric" : undefined }); };
 const fmtHM = (v) => { if (!v) return ""; const [h, m] = v.split(":"); return `${Number(h)} h ${m}`; };
 let kzPop = null;
-function closePop() { if (kzPop) { kzPop.remove(); kzPop = null; document.removeEventListener("pointerdown", popOutside, true); window.removeEventListener("resize", popMoved); window.removeEventListener("scroll", popMoved, true); } }
+function closePop() {
+  if (!kzPop) return;
+  const p = kzPop; kzPop = null;
+  if (p.panel) {
+    p.stop(); p.classList.add("out"); setTimeout(() => p.remove(), 220);
+    if (p.back?.isConnected) p.back.focus({ preventScroll: true });
+    return;
+  }
+  p.remove(); document.removeEventListener("pointerdown", popOutside, true); window.removeEventListener("resize", popMoved); window.removeEventListener("scroll", popMoved, true);
+}
+/* Panneau qui monte du bas : listes de choix, dates et heures */
+function openPanel(title, back) {
+  closePop();
+  const v = document.createElement("div"), vv = window.visualViewport;
+  v.className = "kz-veil";
+  v.innerHTML = `<div class="kz-panel" role="dialog" aria-modal="true" aria-label="${esc(title)}" tabindex="-1"><div class="kz-grab"><i></i><div><b>${esc(title)}</b><button type="button" class="kz-x" aria-label="Fermer">×</button></div></div><div class="kz-body"></div></div>`;
+  document.body.appendChild(v); kzPop = v;
+  const box = v.querySelector(".kz-panel"), grab = v.querySelector(".kz-grab"), body = v.querySelector(".kz-body");
+  /* Le clavier du téléphone ne doit pas cacher le panneau */
+  const fit = () => { if (vv) { v.style.top = vv.offsetTop + "px"; v.style.height = vv.height + "px"; } };
+  fit(); vv?.addEventListener("resize", fit); vv?.addEventListener("scroll", fit);
+  v.panel = true; v.back = back; v.body = body;
+  v.stop = () => { vv?.removeEventListener("resize", fit); vv?.removeEventListener("scroll", fit); };
+  v.addEventListener("click", (e) => { if (e.target === v || e.target.closest(".kz-x")) closePop(); });
+  /* La page derrière ne bouge pas */
+  const still = (e) => { const l = e.target.closest(".kz-opts, .kz-body"); if (!l || l.scrollHeight <= l.clientHeight) e.preventDefault(); };
+  v.addEventListener("wheel", still, { passive: false }); v.addEventListener("touchmove", still, { passive: false });
+  /* On peut le tirer vers le bas pour le fermer */
+  let y0 = null;
+  grab.addEventListener("pointerdown", (e) => { if (e.target.closest("button")) return; y0 = e.clientY; grab.setPointerCapture(e.pointerId); box.style.transition = "none"; });
+  grab.addEventListener("pointermove", (e) => { if (y0 !== null) box.style.transform = `translateY(${Math.max(0, e.clientY - y0)}px)`; });
+  const drop = (e) => { if (y0 === null) return; const d = e.clientY - y0; y0 = null; box.style.transition = ""; if (d > 80 && e.type === "pointerup") closePop(); else box.style.transform = ""; };
+  grab.addEventListener("pointerup", drop); grab.addEventListener("pointercancel", drop);
+  v.menuKey = (e) => {
+    if (e.key === "Escape") { e.preventDefault(); e.stopImmediatePropagation(); return closePop(); }
+    if (e.key !== "Tab") return;
+    const f = [...box.querySelectorAll("button:not(:disabled), input")], i = f.indexOf(document.activeElement);
+    e.preventDefault(); f[(i + (e.shiftKey ? -1 : 1) + f.length) % f.length]?.focus();
+  };
+  box.focus({ preventScroll: true });
+  return v;
+}
+const labelOf = (el, alt) => {
+  const l = el.closest("label"), t = l && [...l.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent.trim()).filter(Boolean)[0];
+  return t || el.getAttribute("aria-label") || alt;
+};
 /* La page bouge sous le menu : on le ferme, sauf si on est en train d'écrire dedans */
 function popMoved(e) { if (kzPop && !kzPop.contains(document.activeElement) && !(e.target instanceof Node && kzPop.contains(e.target))) closePop(); }
 function popOutside(e) { if (kzPop && !kzPop.contains(e.target) && !e.target.closest(".kz-pick, select")) closePop(); }
@@ -732,7 +782,7 @@ function openCal(btn, input) {
     p.querySelectorAll("[data-d]").forEach((b) => b.addEventListener("click", () => { setVal(input, b.dataset.d); closePop(); }));
     p.querySelector("[data-clear]")?.addEventListener("click", () => { setVal(input, ""); closePop(); });
   };
-  openPop(btn, "", draw);
+  draw(openPanel(labelOf(input, "Choisir une date"), btn).body);
 }
 /* Heures */
 function openClock(btn, input) {
@@ -748,7 +798,7 @@ function openClock(btn, input) {
     p.querySelector("[data-ok]").addEventListener("click", () => { setVal(input, `${h}:${mi}`); closePop(); });
     p.querySelector("[data-clear]")?.addEventListener("click", () => { setVal(input, ""); closePop(); });
   };
-  openPop(btn, "", draw);
+  draw(openPanel(labelOf(input, "Choisir l'heure"), btn).body);
 }
 /* Remplace les champs date et heure du navigateur par les nôtres */
 function enhanceFields(root = document) {
@@ -780,7 +830,9 @@ function openMenu(sel, touch) {
   if (sel.disabled || !sel.options.length) return;
   const long = sel.options.length > 8;
   let at = -1;
-  const p = openPop(sel, `${long ? `<div class="kz-find"><input type="text" placeholder="Rechercher" aria-label="Rechercher dans la liste" autocomplete="off" spellcheck="false"></div>` : ""}<div class="kz-opts" role="listbox"></div>`, (pp) => pp.classList.add("kz-menu"));
+  const p = openPanel(labelOf(sel, "Choisir"), sel);
+  p.classList.add("kz-menu"); p.classList.toggle("long", long);
+  p.body.innerHTML = `${long ? `<div class="kz-find">${svg("search")}<input type="text" placeholder="Chercher" aria-label="Chercher dans la liste" autocomplete="off" spellcheck="false"></div>` : ""}<div class="kz-opts" role="listbox"></div>`;
   const box = p.querySelector(".kz-opts"), find = p.querySelector("input");
   const btns = () => [...box.querySelectorAll("button:not(:disabled)")];
   const mark = (i) => { const b = btns(); if (!b.length) { at = -1; return; } at = (i + b.length) % b.length; b.forEach((x, n) => x.classList.toggle("on", n === at)); b[at].scrollIntoView({ block: "nearest" }); };
@@ -796,15 +848,6 @@ function openMenu(sel, touch) {
     box.innerHTML = html || `<p>Rien à ce nom.</p>`;
     mark(q ? 0 : Math.max(0, btns().findIndex((b) => Number(b.dataset.i) === sel.selectedIndex)));
   };
-  const place = () => {
-    const r = sel.getBoundingClientRect(), w = Math.min(Math.max(r.width, long ? 260 : 190), innerWidth - 16), below = innerHeight - r.bottom - 14, above = r.top - 14;
-    p.style.width = w + "px";
-    p.style.left = Math.max(8, Math.min(r.left, innerWidth - w - 8)) + "px";
-    p.style.maxHeight = Math.min(340, Math.max(below, above)) + "px";
-    const down = below >= p.offsetHeight || below >= above;
-    p.style.top = down ? r.bottom + 6 + "px" : "auto";
-    p.style.bottom = down ? "auto" : innerHeight - r.top + 6 + "px";
-  };
   const close = () => { closePop(); if (sel.isConnected) sel.focus({ preventScroll: true }); };
   const pick = (b) => { if (!b) return; const i = Number(b.dataset.i), changed = i !== sel.selectedIndex; close(); if (changed) { sel.selectedIndex = i; sel.dispatchEvent(new Event("input", { bubbles: true })); sel.dispatchEvent(new Event("change", { bubbles: true })); } };
   p.menuFor = sel;
@@ -813,7 +856,7 @@ function openMenu(sel, touch) {
     if (k === "ArrowDown") mark(at + 1); else if (k === "ArrowUp") mark(at - 1); else if (k === "Home" && !find) mark(0); else if (k === "End" && !find) mark(-1);
     else if (k === "Enter" || (k === " " && !find)) pick(btns()[at]);
     else if (k === "Escape") close();
-    else if (k === "Tab") { closePop(); return; }
+    else if (k === "Tab") close();
     else if (!find && k.length === 1 && !e.ctrlKey && !e.metaKey) { const b = btns(), n = b.findIndex((x, i) => i > at && normTxt(x.textContent).startsWith(normTxt(k))); mark(n >= 0 ? n : Math.max(0, b.findIndex((x) => normTxt(x.textContent).startsWith(normTxt(k))))); }
     else return;
     e.preventDefault(); e.stopImmediatePropagation();
@@ -821,7 +864,7 @@ function openMenu(sel, touch) {
   box.addEventListener("click", (e) => pick(e.target.closest("button")));
   box.addEventListener("pointermove", (e) => { const n = btns().indexOf(e.target.closest("button")); if (n >= 0 && n !== at) { at = n; btns().forEach((x, i) => x.classList.toggle("on", i === n)); } });
   find?.addEventListener("input", () => draw(normTxt(find.value.trim())));
-  draw(); place(); mark(at);
+  draw(); mark(at);
   if (find && !touch) find.focus({ preventScroll: true });
 }
 const toggleMenu = (sel, touch) => { if (kzPop?.menuFor === sel) return closePop(); sel.focus({ preventScroll: true }); openMenu(sel, touch); };
@@ -912,7 +955,7 @@ function scanInto(box, input, after) {
 
 /* ---------- Formules et paiement ---------- */
 const PLANS = {
-  essentiel: { name: "Essentiel", mois: 19, an: 190, text: "Stock, commandes, fiches techniques, planning et accueil, pour toute l'équipe." },
+  essentiel: { name: "Essentiel", mois: 19, an: 190, text: "Stock, commandes, menu et coût des plats, planning et accueil, pour toute l'équipe." },
   pro: { name: "Pro", mois: 39, an: 390, text: "Tout Essentiel, plus l'IA : factures lues en photo et idées de plat du jour." }
 };
 const fmtPrix = (n) => n.toLocaleString("fr-FR") + " €";
@@ -1011,7 +1054,7 @@ function renderLegal(id) {
     cgv: `
       <p class="hint">Dernière mise à jour : décembre 2026</p>
       <h2>1. Ce qu'est Kuizo</h2>
-      <p>Kuizo est un logiciel en ligne pour les restaurants : stock, commandes, fiches techniques, planning de l'équipe et, dans la formule Pro, des fonctions d'intelligence artificielle (lecture de factures, idées de plats). Il s'adresse aux professionnels de la restauration.</p>
+      <p>Kuizo est un logiciel en ligne pour les restaurants : stock, commandes, menu et coût des plats, planning de l'équipe et, dans la formule Pro, des fonctions d'intelligence artificielle (lecture de factures, idées de plats). Il s'adresse aux professionnels de la restauration.</p>
       <h2>2. Compte</h2>
       <p>Pour utiliser Kuizo, il faut créer un compte avec une adresse e-mail valide. La personne qui crée un restaurant en devient le patron : elle invite son équipe et choisit ce que chacun voit. Chacun garde son mot de passe secret et reste responsable de ce qui est fait avec son compte.</p>
       <h2>3. Essai gratuit</h2>
@@ -1036,7 +1079,7 @@ function renderLegal(id) {
       <h2>Qui s'occupe de tes données</h2>
       <p>${lg(LEGAL.editeur)}, éditeur de Kuizo. Contact : ${lg(LEGAL.email)}.</p>
       <h2>Ce que Kuizo garde</h2>
-      <p>Ton e-mail et ton prénom, les restaurants et les équipes, le stock, les commandes et factures, les fiches techniques, le planning, les dispos, les congés et les heures pointées. Pour le paiement, Stripe garde tes informations de carte : Kuizo ne les voit jamais.</p>
+      <p>Ton e-mail et ton prénom, les restaurants et les équipes, le stock, les commandes et factures, les plats et leurs recettes, les cartes du restaurant, le planning, les dispos, les congés et les heures pointées. Pour le paiement, Stripe garde tes informations de carte : Kuizo ne les voit jamais.</p>
       <h2>Pourquoi</h2>
       <p>Pour faire marcher l'appli (contrat), gérer l'abonnement et la facturation (contrat et obligations comptables), et garder l'appli sûre (intérêt légitime). Pas de publicité, pas de revente de données.</p>
       <h2>Qui y a accès</h2>
@@ -1095,7 +1138,7 @@ async function renderTeam(el, msg = "") {
           <button class="btn primary">Inviter</button>
         </form>
         ${msg}
-        <p class="hint" style="margin:0"><b>Cuisinier</b> : stock, commandes, fiches techniques, planning. <b>Serveur</b> : planning. Pour un autre poste (plongeur, barman…), écris-le et choisis ce que la personne voit.</p>
+        <p class="hint" style="margin:0"><b>Cuisinier</b> : stock, commandes, menu, planning. <b>Serveur</b> : cartes, planning. Pour un autre poste (plongeur, barman…), écris-le et choisis ce que la personne voit.</p>
       </div>
       <div class="card stack">
         <h3>Membres (${state.team.length})</h3>
@@ -1354,7 +1397,7 @@ function drawStock(el) {
 function sheet(html, mount) {
   const wrap = document.createElement("div");
   wrap.className = "sheet-bg";
-  wrap.innerHTML = `<div class="sheet" role="dialog" aria-modal="true"><button class="sheet-x" aria-label="Fermer">×</button>${html}</div>`;
+  wrap.innerHTML = `<div class="sheet" role="dialog" aria-modal="true" tabindex="-1"><button class="sheet-x" aria-label="Fermer">×</button>${html}</div>`;
   document.body.appendChild(wrap);
   const close = () => { wrap.remove(); document.removeEventListener("keydown", onKey); onClose && onClose(); };
   const onKey = (e) => { if (e.key === "Escape") close(); };
@@ -1363,7 +1406,7 @@ function sheet(html, mount) {
   wrap.addEventListener("click", (e) => { if (e.target === wrap) close(); });
   wrap.querySelector(".sheet-x").addEventListener("click", close);
   onClose = mount(wrap.querySelector(".sheet"), close) || null;
-  wrap.querySelector("input:not([type=hidden]), select")?.focus();
+  (wrap.querySelector(".hb") ? wrap.querySelector(".sheet") : wrap.querySelector("input:not([type=hidden]):not([type=file]), select"))?.focus();
   return close;
 }
 
@@ -2572,7 +2615,6 @@ const KNOWN_SUPPLIERS = [
   ["Promocash", "cash & carry"], ["Relais d'Or", "glaces"], ["Sysco France", "grossiste alimentaire"],
   ["TerreAzur", "fruits, légumes, marée"], ["Transgourmet", "grossiste alimentaire"], ["Vivalya", "fruits et légumes"]
 ];
-const supplierDatalist = () => `<datalist id="sup-sugg">${KNOWN_SUPPLIERS.filter(([n]) => !ord.suppliers.some((x) => x.name.toLowerCase() === n.toLowerCase())).map(([n, t]) => `<option value="${esc(n)}">${esc(t)}</option>`).join("")}</datalist>`;
 const byName = (a, b) => a.name.localeCompare(b.name, "fr", { sensitivity: "base" });
 
 function drawSuppliers(el, body) {
@@ -2738,7 +2780,7 @@ function drawSpend(el, body) {
   body.querySelector("#sp-month").addEventListener("change", (e) => { ord.month = e.target.value; drawSpend(el, body); });
 }
 
-/* ---------- Fiches techniques ---------- */
+/* ---------- Plats : recettes et coûts ---------- */
 const CATS = ["Entrée", "Plat", "Dessert", "Boisson", "Autre"];
 const fic = { recipes: [], items: [], tab: "plat", q: "" };
 const UNIT_GROUP = { kg: ["kg", "g"], g: ["g", "kg"], L: ["L", "cl"], cl: ["cl", "L"] };
@@ -2811,7 +2853,7 @@ function explode(rid, mult, acc = {}, depth = 0) {
 }
 
 async function renderFiches(el) {
-  el.innerHTML = `<div class="page-head"><div><h1>Fiches techniques</h1><p>Chargement…</p></div></div>`;
+  el.innerHTML = `<div class="page-head"><div><h1>Plats</h1><p>Chargement…</p></div></div>`;
   try { await loadFiches(); } catch (e) { el.innerHTML += `<p class="error">${esc(frError(e))}</p>`; return; }
   drawFiches(el);
 }
@@ -2834,13 +2876,13 @@ function drawFiches(el) {
       <button class="btn ghost small" data-act="make">J'ai préparé</button>
     </li>`;
   };
-  el.innerHTML = `<div class="page-head"><div><h1>Fiches techniques</h1><p>Objectif : coût matière sous ${esc(fmtPct(costTarget()))} du prix HT${myRole() === "patron" ? ` · <button class="linkbtn" id="f-target">changer</button>` : ""}</p></div>
+  el.innerHTML = `<div class="page-head"><div><h1>Plats</h1><p>Objectif : coût matière sous ${esc(fmtPct(costTarget()))} du prix HT${myRole() === "patron" ? ` · <button class="linkbtn" id="f-target">changer</button>` : ""}</p></div>
       <div class="btns"><button class="btn ghost small" id="f-new-sous">+ Sous-recette</button><button class="btn primary small" id="f-new-plat">+ Nouveau plat</button></div></div>
     ${over.length ? `<div class="alerts"><div class="alert bad" style="cursor:default"><strong>${over.length} plat${over.length > 1 ? "s" : ""} au-dessus de ${esc(fmtPct(costTarget()))}</strong><span>${esc(over.slice(0, 4).map(({ r, x }) => `${r.name} (${fmtPct(x.pct)})`).join(", "))}${over.length > 4 ? "…" : ""}</span></div></div>` : ""}
     <div class="o-tabs" role="tablist"><button role="tab" data-t="plat" aria-selected="${fic.tab === "plat"}">Plats <span class="o-count">${plats.length}</span></button><button role="tab" data-t="sous" aria-selected="${fic.tab === "sous"}">Sous-recettes <span class="o-count">${sous.length}</span></button></div>
-    <div class="s-tools"><input id="f-q" type="search" placeholder="Rechercher une fiche" aria-label="Rechercher une fiche" value="${esc(fic.q)}"></div>
-    ${!list.length ? `<div class="card empty" style="padding:28px">${q ? `<strong>Aucune fiche ne correspond</strong>` : fic.tab === "plat"
-      ? `<strong>Crée ta première fiche</strong><span>Ajoute les ingrédients pris dans ton stock avec leurs quantités : Kuizo calcule le coût de la portion et ta marge.</span><button class="btn primary" id="f-new2">+ Nouveau plat</button>`
+    <div class="s-tools"><input id="f-q" type="search" placeholder="Rechercher un plat" aria-label="Rechercher un plat" value="${esc(fic.q)}"></div>
+    ${!list.length ? `<div class="card empty" style="padding:28px">${q ? `<strong>Rien à ce nom</strong>` : fic.tab === "plat"
+      ? `<strong>Crée ton premier plat</strong><span>Ajoute les ingrédients pris dans ton stock avec leurs quantités : Kuizo calcule le coût de la portion et ta marge.</span><button class="btn primary" id="f-new2">+ Nouveau plat</button>`
       : `<strong>Pas encore de sous-recette</strong><span>Une sauce, un fond, une pâte… que tu utilises dans plusieurs plats. Son coût se reporte tout seul dans chaque plat.</span><button class="btn primary" id="f-new2">+ Sous-recette</button>`}</div>`
       : groups.map((g) => `<section class="s-group">${g.name ? `<h2>${esc(g.name)}</h2>` : ""}<ul class="f-list">${g.items.map(row).join("")}</ul></section>`).join("")}`;
 
@@ -3066,6 +3108,200 @@ function makeForm(el, r) {
   });
 }
 
+/* ---------- Les cartes du resto et le QR code ---------- */
+const ca = { list: [] };
+const CARTE_NAMES = ["Midi", "Soir", "Vins", "Desserts", "Boissons", "Brunch"];
+const carteUrl = (path) => sb.storage.from("cartes").getPublicUrl(path).data.publicUrl;
+const libs = {};
+function loadLib(url, name) {
+  if (window[name]) return Promise.resolve(window[name]);
+  return libs[name] || (libs[name] = new Promise((ok, ko) => {
+    const s = document.createElement("script"); s.src = url;
+    s.onload = () => ok(window[name]); s.onerror = () => { delete libs[name]; ko(new Error("Un outil n'a pas pu se charger. Vérifie ta connexion et réessaie.")); };
+    document.head.appendChild(s);
+  }));
+}
+async function loadCartes() {
+  const { data, error } = await sb.from("cartes").select("*").eq("restaurant_id", state.rid).order("position").order("created_at");
+  if (error) throw error;
+  ca.list = data;
+}
+async function renderCartes(el) {
+  el.innerHTML = `<div class="page-head"><div><h1>Cartes</h1><p>Chargement…</p></div></div>`;
+  try { await loadCartes(); } catch (e) { el.innerHTML += `<p class="error">${esc(frError(e))}</p>`; return; }
+  drawCartes(el);
+}
+function drawCartes(el) {
+  const can = myRole() !== "salle", L = ca.list;
+  el.innerHTML = `<div class="page-head"><div><h1>Cartes</h1><p>Ce que ton équipe et tes clients peuvent lire</p></div>
+      ${L.length ? `<div class="btns"><button class="btn ghost small" id="ca-qr">${svg("qr")}QR code</button>${can ? `<button class="btn primary small" id="ca-add">+ Ajouter une carte</button>` : ""}</div>` : ""}</div>
+    ${!L.length ? `<div class="card empty" style="padding:28px"><strong>Pas encore de carte</strong><span>${can ? "Dépose ta carte en PDF ou en photo. Ton équipe la voit ici, et tes clients la lisent en scannant un QR code sur la table." : "Le patron ou la cuisine peut l'ajouter ici."}</span>${can ? `<button class="btn primary" id="ca-add">+ Ajouter une carte</button>` : ""}</div>`
+      : `<ul class="ca-grid">${L.map((c) => `<li><button class="ca-open" data-v="${esc(c.id)}" aria-label="Voir la carte ${esc(c.name)}"><img src="${esc(carteUrl(c.pages[0].path))}" alt="" loading="lazy"></button>
+        <div class="ca-t"><div><strong>${esc(c.name)}</strong><small>${c.visible ? "Visible par les clients" : "Équipe seulement"}</small></div>${can ? `<button class="btn ghost small" data-m="${esc(c.id)}">Modifier</button>` : ""}</div></li>`).join("")}</ul>`}`;
+  el.querySelector("#ca-add")?.addEventListener("click", () => carteForm(el));
+  el.querySelector("#ca-qr")?.addEventListener("click", () => qrSheet());
+  el.querySelectorAll("[data-m]").forEach((b) => b.addEventListener("click", () => carteForm(el, L.find((c) => c.id === b.dataset.m))));
+  el.querySelectorAll("[data-v]").forEach((b) => b.addEventListener("click", () => {
+    const c = L.find((x) => x.id === b.dataset.v);
+    sheet(`<h2>${esc(c.name)}</h2><div class="ca-pages">${cartePages(c)}</div>`, (box) => box.classList.add("wide"));
+  }));
+}
+const cartePages = (c) => c.pages.map((p, i) => `<img src="${esc(carteUrl(p.path))}" width="${Number(p.w) || 1}" height="${Number(p.h) || 1}" alt="${esc(c.name)}, page ${i + 1}" ${i > 1 ? 'loading="lazy"' : ""}>`).join("")
+  + (c.pdf ? `<a class="btn ghost small" href="${esc(carteUrl(c.pdf))}" target="_blank" rel="noopener">Ouvrir le PDF</a>` : "");
+
+/* Transforme un PDF ou des photos en pages lisibles sur tous les téléphones */
+async function carteFiles(files, say) {
+  const pages = []; let pdf = null;
+  const push = async (c) => { const blob = await new Promise((ok) => c.toBlob(ok, "image/jpeg", 0.86)); if (!blob) throw new Error("Impossible de lire ce fichier"); pages.push({ blob, w: c.width, h: c.height }); c.width = c.height = 0; };
+  if (files.length > 12) throw new Error("12 photos au maximum pour une carte");
+  if (files.length > 1 && files.some((f) => f.type === "application/pdf")) throw new Error("Choisis un seul PDF, ou plusieurs photos");
+  for (const f of files) {
+    if (f.size > 20e6) throw new Error("Ce fichier est trop lourd (20 Mo au maximum)");
+    if (f.type === "application/pdf") {
+      say("Lecture du PDF…");
+      const V = "https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/", J = await loadLib(V + "pdf.min.js", "pdfjsLib");
+      J.GlobalWorkerOptions.workerSrc = V + "pdf.worker.min.js";
+      let doc;
+      try { doc = await J.getDocument({ data: await f.arrayBuffer(), isEvalSupported: false, cMapUrl: V.replace("build", "cmaps"), cMapPacked: true, standardFontDataUrl: V.replace("build", "standard_fonts") }).promise; }
+      catch (e) { throw new Error(e?.name === "PasswordException" ? "Ce PDF a un mot de passe. Enlève-le, puis réessaie." : "Impossible d'ouvrir ce PDF"); }
+      if (doc.numPages > 12) throw new Error("12 pages au maximum pour une carte");
+      for (let i = 1; i <= doc.numPages; i++) {
+        say(`Page ${i} sur ${doc.numPages}…`);
+        const pg = await doc.getPage(i), v0 = pg.getViewport({ scale: 1 }), v = pg.getViewport({ scale: Math.min(1500 / v0.width, 3000 / v0.height) });
+        const c = document.createElement("canvas"); c.width = Math.round(v.width); c.height = Math.round(v.height);
+        await pg.render({ canvasContext: c.getContext("2d"), viewport: v, background: "#fff" }).promise;
+        await push(c);
+      }
+      doc.destroy(); pdf = f;
+    } else {
+      say(files.length > 1 ? `Photo ${pages.length + 1} sur ${files.length}…` : "Lecture de la photo…");
+      const bmp = await createImageBitmap(f, { imageOrientation: "from-image" }).catch(() => null);
+      if (!bmp) throw new Error("Impossible d'ouvrir ce fichier. Choisis un PDF, ou une photo en JPEG ou PNG.");
+      const k = Math.min(1, 1500 / bmp.width, 3000 / bmp.height), c = document.createElement("canvas");
+      c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+      const x = c.getContext("2d"); x.fillStyle = "#fff"; x.fillRect(0, 0, c.width, c.height); x.drawImage(bmp, 0, 0, c.width, c.height);
+      await push(c);
+    }
+  }
+  return { pages, pdf };
+}
+const cartePaths = (c) => [...c.pages.map((p) => p.path), c.pdf].filter(Boolean);
+
+function carteForm(el, c = null) {
+  let files = null, busy = false;
+  sheet(`<h2>${c ? "Modifier la carte" : "Nouvelle carte"}</h2>
+    <form class="stack" id="cf">
+      <label class="field">Nom<input id="cf-n" maxlength="40" required value="${esc(c?.name || "")}" placeholder="Midi, soir, vins…"></label>
+      <div class="kz-quick">${CARTE_NAMES.map((n) => `<button type="button" data-n="${n}">${n}</button>`).join("")}</div>
+      <div class="iv-choices ca-choices">
+        <label class="iv-choice">${svg("clip")}<b>${c ? "Changer pour un PDF" : "Un PDF"}</b><small>12 pages au maximum</small><input type="file" accept="application/pdf" hidden></label>
+        <label class="iv-choice">${svg("cam")}<b>${c ? "Changer pour des photos" : "Des photos"}</b><small>Une ou plusieurs</small><input type="file" accept="image/*" multiple hidden></label>
+      </div>
+      <p class="ca-file" aria-live="polite">${c ? "Sans nouveau fichier, la carte actuelle reste en place." : ""}</p>
+      <label class="ca-sw"><span><b>Visible par les clients</b><small>Avec le QR code du restaurant</small></span><input type="checkbox" class="sw" id="cf-v" ${!c || c.visible ? "checked" : ""}></label>
+      <p id="cf-msg" role="alert"></p>
+      <div class="btns"><button class="btn primary">${c ? "Enregistrer" : "Ajouter la carte"}</button>${c ? `<button type="button" class="btn danger" id="cf-del">Supprimer</button>` : ""}</div>
+    </form>`, (box, close) => {
+    const msg = box.querySelector("#cf-msg"), info = box.querySelector(".ca-file"), go = box.querySelector(".btn.primary"), name = box.querySelector("#cf-n");
+    const err = (t) => { msg.className = t ? "error" : ""; msg.textContent = t; };
+    box.querySelectorAll("[data-n]").forEach((b) => b.addEventListener("click", () => { name.value = b.dataset.n; }));
+    box.querySelectorAll("[type=file]").forEach((i) => i.addEventListener("change", () => {
+      if (!i.files.length) return;
+      files = [...i.files]; i.value = ""; err("");
+      info.textContent = files.length > 1 ? `${files.length} photos choisies` : files[0].name; info.classList.add("on");
+    }));
+    box.querySelector("#cf").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      if (busy) return;
+      const row = { name: name.value.trim(), visible: box.querySelector("#cf-v").checked };
+      if (!row.name) return err("Indique un nom.");
+      if (!c && !files) return err("Choisis un PDF ou des photos.");
+      const label = go.textContent, say = (t) => { go.textContent = t; }, sent = [], rid = state.rid;
+      busy = true; go.disabled = true; err("");
+      try {
+        if (files) {
+          const { pages, pdf } = await carteFiles(files, say), dir = `${rid}/${crypto.randomUUID()}`;
+          const send = async (path, blob, type) => { const r = await sb.storage.from("cartes").upload(path, blob, { contentType: type, cacheControl: "31536000" }); if (r.error) throw r.error; sent.push(path); return path; };
+          row.pages = [];
+          for (const [i, p] of pages.entries()) { say(`Envoi ${i + 1} sur ${pages.length}…`); row.pages.push({ path: await send(`${dir}/${i + 1}.jpg`, p.blob, "image/jpeg"), w: p.w, h: p.h }); }
+          row.pdf = pdf ? await send(`${dir}/carte.pdf`, pdf, "application/pdf") : null;
+        }
+        const r = c ? await sb.from("cartes").update({ ...row, updated_at: new Date().toISOString() }).eq("id", c.id)
+          : await sb.from("cartes").insert({ ...row, restaurant_id: rid, position: Math.max(0, ...ca.list.map((x) => x.position + 1)) });
+        if (r.error) throw r.error;
+        if (c && files) sb.storage.from("cartes").remove(cartePaths(c)).catch(() => {});
+        close(); toast(c ? "Carte mise à jour" : "Carte ajoutée");
+        if (el.isConnected) renderCartes(el);
+      } catch (x) {
+        if (sent.length) sb.storage.from("cartes").remove(sent).catch(() => {});
+        err(frError(x)); busy = false; go.disabled = false; say(label);
+      }
+    });
+    box.querySelector("#cf-del")?.addEventListener("click", async (e) => {
+      const b = e.currentTarget;
+      if (b.dataset.ok !== "1") { b.dataset.ok = "1"; b.textContent = "Supprimer pour de bon ?"; return; }
+      b.disabled = true;
+      const { error } = await sb.from("cartes").delete().eq("id", c.id);
+      if (error) { b.disabled = false; return err(frError(error)); }
+      sb.storage.from("cartes").remove(cartePaths(c)).catch(() => {});
+      close(); toast("Carte supprimée"); renderCartes(el);
+    });
+  });
+}
+
+/* Le QR code : une image nette, à télécharger ou à imprimer */
+async function qrSheet() {
+  let code, canvas;
+  try {
+    const r = await sb.rpc("carte_code", { p_restaurant: state.rid });
+    if (r.error) throw r.error;
+    code = r.data;
+    const make = await loadLib("https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js", "qrcode");
+    const q = make(0, "M"); q.addData(location.origin + location.pathname + "#carte=" + code); q.make();
+    const n = q.getModuleCount(), k = Math.floor(1200 / (n + 8));
+    canvas = document.createElement("canvas"); canvas.width = canvas.height = k * (n + 8);
+    const x = canvas.getContext("2d"); x.fillStyle = "#fff"; x.fillRect(0, 0, canvas.width, canvas.height); x.fillStyle = "#0a2b20";
+    for (let a = 0; a < n; a++) for (let b = 0; b < n; b++) if (q.isDark(a, b)) x.fillRect((b + 4) * k, (a + 4) * k, k, k);
+  } catch (e) { return toast(frError(e)); }
+  const url = location.origin + location.pathname + "#carte=" + code, img = canvas.toDataURL("image/png"), seen = ca.list.filter((c) => c.visible);
+  sheet(`<h2>QR code de ta carte</h2>
+    <p class="hint" style="margin:0">${seen.length ? `Tes clients voient : ${esc(seen.map((c) => c.name).join(", "))}. Quand tu changes une carte, le QR code reste le même : pas besoin de le réimprimer.` : "Aucune carte n'est visible par les clients pour l'instant."}</p>
+    <img class="ca-qr" src="${img}" alt="QR code qui ouvre la carte de ${esc(resto()?.name)}">
+    <div class="ca-acts"><button class="btn primary" id="qr-print">Imprimer l'affichette</button><a class="btn ghost" id="qr-dl" download="QR code ${esc((resto()?.name || "carte").replace(/[^\p{L}\p{N} _-]/gu, ""))}.png" href="${img}">Télécharger l'image</a><button class="btn ghost" id="qr-copy">Copier le lien</button><a class="btn ghost" href="${esc(url)}" target="_blank" rel="noopener">Voir comme un client</a></div>`, (box) => {
+    box.querySelector("#qr-copy").addEventListener("click", async () => { try { await navigator.clipboard.writeText(url); toast("Lien copié"); } catch { toast(url); } });
+    box.querySelector("#qr-print").addEventListener("click", () => {
+      const w = window.open("", "_blank");
+      if (!w) return toast("Autorise les fenêtres pour ce site, puis réessaie");
+      w.document.write(`<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8"><title>QR code ${esc(resto()?.name)}</title><style>@page{margin:0}body{margin:0;min-height:100vh;display:grid;place-content:center;justify-items:center;text-align:center;font-family:Helvetica,Arial,sans-serif;color:#0a2b20}h1{font-size:44px;margin:0 0 8px;max-width:15cm}p{font-size:22px;margin:0}img{width:9cm;height:9cm;margin:24px 0}</style></head><body><h1>${esc(resto()?.name)}</h1><p>Notre carte</p><img src="${img}" alt=""><p>Scanne avec l'appareil photo de ton téléphone</p></body></html>`);
+      w.document.close(); setTimeout(() => { try { w.focus(); w.print(); } catch {} }, 400);
+    });
+  });
+}
+
+/* La page que voit le client après avoir scanné */
+const carteCode = () => (location.hash.match(/^#carte=([a-z0-9]{6,32})$/) || [])[1];
+async function renderPublicCarte(code) {
+  if (renderPublicCarte.on === code && $app.querySelector(".pc")) return;
+  renderPublicCarte.on = code;
+  document.getElementById("splash")?.remove();
+  $app.innerHTML = `<div class="pc"><p class="pc-none">Chargement de la carte…</p></div>`;
+  const { data, error } = await sb.rpc("carte_publique", { p_code: code });
+  if (carteCode() !== code) return;
+  const root = $app.querySelector(".pc"), L = data?.cartes || [];
+  if (error || !data) { renderPublicCarte.on = null; root.innerHTML = `<div class="pc-none"><h1>${error ? "La carte ne s'affiche pas" : "Cette carte n'existe pas"}</h1><p>${error ? "Vérifie ta connexion, puis recharge la page." : "Demande un nouveau QR code au restaurant."}</p></div>`; return; }
+  document.title = `La carte · ${data.name}`;
+  let at = 0;
+  root.innerHTML = `<header class="pc-h"><h1>${esc(data.name)}</h1>${data.city ? `<p>${esc(data.city)}</p>` : ""}</header>
+    ${L.length > 1 ? `<nav class="pc-t" aria-label="Les cartes">${L.map((c, i) => `<button data-i="${i}">${esc(c.name)}</button>`).join("")}</nav>` : ""}
+    <main class="ca-pages"></main><footer class="pc-f"><a href="./">Carte en ligne avec kuizo</a></footer>`;
+  const draw = () => {
+    root.querySelector("main").innerHTML = L.length ? cartePages(L[at]) : `<p class="pc-none">La carte arrive bientôt.</p>`;
+    root.querySelectorAll("[data-i]").forEach((b, i) => b.setAttribute("aria-pressed", i === at));
+  };
+  root.querySelectorAll("[data-i]").forEach((b) => b.addEventListener("click", () => { at = Number(b.dataset.i); draw(); scrollTo(0, 0); }));
+  draw();
+}
+
 /* ---------- Planning ---------- */
 const pl = { week: null, tab: null, day: null, d: null };
 const DOW = ["lun.", "mar.", "mer.", "jeu.", "ven.", "sam.", "dim."];
@@ -3154,7 +3390,7 @@ function drawWeek(el, body, edit) {
     const day = ymd(d), sh = pl.d.shifts.filter((s) => s.user_id === m.user_id && s.day === day).sort((a, b) => a.start_time.localeCompare(b.start_time));
     const lv = onLeave(m.user_id, day), ind = indispo(m.user_id, d);
     return `${lv ? `<span class="pl-leave">Congé</span>` : ""}${ind.map((a) => `<span class="pl-ind">Indispo ${esc(PARTS[a.part].replace("toute la journée", "journée").replace("le ", ""))}</span>`).join("")}
-      ${sh.map((s) => `<button class="pl-shift ${(lv || ind.some((a) => a.part === "journee" || a.part === partOf(s))) ? "warn" : ""}" data-s="${esc(s.id)}" ${edit ? "" : "disabled"}>${esc(shiftText(s))}</button>`).join("")}
+      ${sh.map((s) => `<button class="pl-shift ${(lv || ind.some((a) => a.part === "journee" || a.part === partOf(s))) ? "warn" : ""}" data-s="${esc(s.id)}" ${edit ? "" : "disabled"}><b>${esc(hLabel(s.start_time))}–${esc(hLabel(s.end_time))}</b>${s.label ? `<small>${esc(s.label)}</small>` : ""}</button>`).join("")}
       ${edit ? `<button class="pl-add" data-u="${esc(m.user_id)}" data-d="${day}" aria-label="Ajouter un service à ${esc(m.display_name)} le ${esc(dayLabel(d))}">+</button>` : ""}`;
   };
   const who = (m) => { const h = weekHours(m.user_id), c = contractOf(m.user_id); return `<strong>${esc(m.display_name)}</strong><small>${esc(posteOf(m))}</small><span class="tag ${c && h > c + 1e-9 ? "bad" : h ? "info" : ""}">${esc(fmtH(h))}${c ? " / " + esc(fmtH(c)) : ""}</span>`; };
@@ -3188,16 +3424,139 @@ function drawWeek(el, body, edit) {
   });
 }
 
+/* Les heures : une barre à étirer, et un champ où on tape « 10-15 18-23 » */
+const minOf = (t) => { const [h, m] = t.split(":").map(Number); return h * 60 + m; };
+const hhmm = (n) => { n %= 1440; return `${String(Math.floor(n / 60)).padStart(2, "0")}:${String(n % 60).padStart(2, "0")}`; };
+const hTxt = (n) => hLabel(hhmm(n));
+const rangeOf = (a, b) => { a = minOf(a); b = minOf(b); return [a, b <= a ? b + 1440 : b]; };
+function parseHours(txt, max) {
+  const t = String(txt).toLowerCase().replace(/minuit/g, "0h").replace(/midi/g, "12h").replace(/[–—→]/g, "-").replace(/\s+(à|a|jusqu'à)\s+/g, "-").replace(/\s*-\s*/g, "-").replace(/\s+/g, " ").trim();
+  if (!t) return { error: "Indique les heures, par exemple 10-15" };
+  const out = []; let bad = false;
+  const rest = t.replace(/(\d{1,2})(?: ?[h:.] ?([0-5]\d)?|([0-5]\d))?-(\d{1,2})(?: ?[h:.](?:([0-5]\d)| ([0-5]\d)(?!\d| ?[h:.-]))?|([0-5]\d))?/g, (_, h1, m1, m2, h3, m3, m4, m5) => {
+    if (h1 > 24 || h3 > 24) bad = true;
+    const a = (h1 % 24) * 60 + Number(m1 || m2 || 0); let b = (h3 % 24) * 60 + Number(m3 || m4 || m5 || 0);
+    if (a === b) bad = true;
+    if (b <= a) b += 1440;
+    out.push([a, b]); return " ";
+  });
+  if (bad || !out.length || !/^( |,|;|\/|\+|&|et|puis)*$/.test(rest)) return { error: "Je n'ai pas compris. Écris par exemple 10-15 ou 9h30-15h" };
+  if (out.length > max) return { error: max > 1 ? `${max} services au maximum par jour` : "Un seul horaire ici" };
+  out.sort((x, y) => x[0] - y[0]);
+  if (out.some((r, i) => i && r[0] < out[i - 1][1])) return { error: "Les deux services se chevauchent" };
+  return { ranges: out };
+}
+function hoursBar(box, first, max = 2) {
+  let ranges = first.map((r) => r.slice()), lo = 5, hi = 26, drag = null, n = -1;
+  box.innerHTML = `<div class="hb"><label class="field">Heures<input class="hb-in" autocomplete="off" spellcheck="false" enterkeyhint="done" placeholder="${max > 1 ? "10-15 18-23" : "10-15"}"></label><p class="error hb-err" role="alert" hidden></p>
+    <div class="hb-wrap"><div class="hb-bar"></div><div class="hb-ticks" aria-hidden="true"></div></div>
+    <div class="hb-foot"><span class="hb-sum"></span>${max > 1 ? `<button type="button" class="linkbtn hb-cut"></button>` : ""}</div></div>`;
+  const inp = box.querySelector(".hb-in"), err = box.querySelector(".hb-err"), bar = box.querySelector(".hb-bar"), ticks = box.querySelector(".hb-ticks"), cut = box.querySelector(".hb-cut");
+  const pct = (m) => (m - lo * 60) / ((hi - lo) * 60) * 100;
+  const scale = () => {
+    lo = Math.min(5, ...ranges.map((r) => Math.floor(r[0] / 60))); hi = Math.max(26, ...ranges.map((r) => Math.ceil(r[1] / 60)));
+    const step = hi - lo > 24 ? 6 : 3; let h = "";
+    for (let x = Math.ceil((lo + 0.5) / step) * step; x < hi; x += step) h += `<span style="left:${pct(x * 60)}%">${x % 24}h</span>`;
+    ticks.innerHTML = h;
+  };
+  const draw = (typing) => {
+    if (n !== ranges.length) {
+      n = ranges.length;
+      bar.innerHTML = ranges.map((_, i) => `<div class="hb-b" data-i="${i}"><i data-e="0" role="slider" tabindex="0" aria-label="Début du service${n > 1 ? " " + (i + 1) : ""}"></i><span></span><span></span><i data-e="1" role="slider" tabindex="0" aria-label="Fin du service${n > 1 ? " " + (i + 1) : ""}"></i></div>`).join("");
+    }
+    const w = bar.clientWidth;
+    ranges.forEach((r, i) => {
+      const b = bar.children[i];
+      b.style.left = pct(r[0]) + "%"; b.style.width = pct(r[1]) - pct(r[0]) + "%";
+      b.classList.toggle("tiny", !!w && (pct(r[1]) - pct(r[0])) / 100 * w < 104);
+      b.querySelectorAll("span").forEach((x, k) => { x.textContent = hTxt(r[k]); });
+      b.querySelectorAll("i").forEach((x, k) => { x.setAttribute("aria-valuenow", r[k]); x.setAttribute("aria-valuemin", lo * 60); x.setAttribute("aria-valuemax", hi * 60); x.setAttribute("aria-valuetext", hTxt(r[k])); });
+    });
+    if (!typing) { inp.value = ranges.map((r) => `${hTxt(r[0])} - ${hTxt(r[1])}`).join("   "); err.hidden = true; }
+    const t = ranges.reduce((x, r) => x + r[1] - r[0], 0) / 60;
+    box.querySelector(".hb-sum").textContent = ranges.length ? `${fmtH(t)} de travail${ranges.length > 1 ? ", en 2 services" : ""}` : "";
+    if (cut) cut.textContent = ranges.length > 1 ? "Enlever la coupure" : "+ Ajouter une coupure";
+  };
+  const limits = (i) => [i ? ranges[i - 1][1] : lo * 60, i < ranges.length - 1 ? ranges[i + 1][0] : Math.min(hi * 60, ranges[0][0] + 1440)];
+  const setEdge = (i, e, v) => {
+    const r = ranges[i], [mn, mx] = limits(i);
+    v = Math.round(v / 15) * 15;
+    if (e === 0) r[0] = Math.min(1425, Math.max(mn, r[1] - 1425, Math.min(v, r[1] - 15))); else r[1] = Math.min(mx, r[0] + 1425, Math.max(v, r[0] + 15));
+  };
+  const at = (e) => { const q = bar.getBoundingClientRect(); return lo * 60 + (e.clientX - q.left) / q.width * (hi - lo) * 60; };
+  bar.addEventListener("pointerdown", (e) => {
+    if (e.button) return;
+    const b = e.target.closest(".hb-b"), h = e.target.closest("[data-e]"), i = b ? Number(b.dataset.i) : -1, m = at(e);
+    if (b) drag = { i, e: h ? Number(h.dataset.e) : -1, m, from: ranges[i].slice(), x: e.clientX };
+    else if (ranges.length < max) drag = { i: -1, m, x: e.clientX };
+    else return;
+    bar.setPointerCapture(e.pointerId);
+  });
+  bar.addEventListener("pointermove", (e) => {
+    if (!drag) return;
+    const m = at(e);
+    if (drag.i < 0) {
+      if (Math.abs(e.clientX - drag.x) < 8) return;
+      const a = Math.floor(Math.min(drag.m, 1425) / 15) * 15;
+      const next = ranges.concat([[a, a + 15]]).sort((x, y) => x[0] - y[0]);
+      if (next.some((r, k) => k && r[0] < next[k - 1][1])) { drag = null; return; }
+      ranges = next; const i = ranges.findIndex((r) => r[0] === a);
+      drag = { i, e: m < drag.m ? 0 : 1, m: drag.m, from: ranges[i].slice(), x: drag.x };
+    }
+    const { i, from } = drag;
+    if (drag.e >= 0) setEdge(i, drag.e, from[drag.e] + m - drag.m);
+    else {
+      const len = from[1] - from[0], [mn, mx] = limits(i), a = Math.max(mn, Math.min(Math.round((from[0] + m - drag.m) / 15) * 15, (i === ranges.length - 1 ? hi * 60 : mx) - len, 1425));
+      ranges[i] = [a, a + len];
+    }
+    bar.classList.add("on"); draw();
+  });
+  const end = () => { drag = null; bar.classList.remove("on"); };
+  bar.addEventListener("pointerup", end); bar.addEventListener("pointercancel", end);
+  bar.addEventListener("keydown", (e) => {
+    const h = e.target.closest("[data-e]"), d = { ArrowRight: 15, ArrowUp: 15, ArrowLeft: -15, ArrowDown: -15 }[e.key];
+    if (!h || !d) return;
+    e.preventDefault(); const i = Number(h.closest(".hb-b").dataset.i), k = Number(h.dataset.e);
+    setEdge(i, k, ranges[i][k] + d); draw();
+  });
+  const read = () => { const r = parseHours(inp.value, max); if (r.ranges) { ranges = r.ranges; err.hidden = true; scale(); draw(true); } return r; };
+  const fail = (r) => { err.textContent = r.error; err.hidden = false; };
+  let dirty = false;
+  inp.addEventListener("focus", () => inp.select());
+  inp.addEventListener("input", () => { dirty = true; read(); });
+  inp.addEventListener("blur", () => { if (!dirty) return; const r = read(); if (r.error) return inp.value.trim() ? fail(r) : draw(); dirty = false; draw(); });
+  cut?.addEventListener("click", () => {
+    if (ranges.length > 1) ranges.pop();
+    else if (!ranges.length) ranges = [[600, 900]];
+    else {
+      const r = ranges[0];
+      const add = r[1] <= 1080 ? [1080, 1380] : r[0] >= 900 ? [600, 900] : [r[1] + 60, r[1] + 180];
+      ranges = [r, add].sort((x, y) => x[0] - y[0]);
+      if (ranges[1][0] > 1425) { ranges = [r]; return toast("Plus de place dans la journée pour un deuxième service"); }
+    }
+    dirty = false; scale(); draw();
+  });
+  scale(); draw();
+  requestAnimationFrame(() => draw());
+  return { get: () => { if (dirty) { const r = read(); if (r.error) { fail(r); inp.focus(); return null; } } return ranges.length ? ranges : (fail(parseHours("", max)), null); } };
+}
+/* Les heures proposées pour un nouveau service : les dernières utilisées, sinon le service qui manque ce jour-là */
+function guessHours(uid, day) {
+  const busy = pl.d.shifts.filter((x) => x.user_id === uid && x.day === day).map((x) => rangeOf(x.start_time, x.end_time));
+  const free = (rs) => rs.every((r) => busy.every((b) => r[1] <= b[0] || r[0] >= b[1]));
+  return [pl.last, [[600, 900]], [[1080, 1380]]].find((rs) => rs && free(rs)) || [];
+}
+
 function shiftForm(el, uid, day, s = null) {
   const m = pl.d.members.find((x) => x.user_id === uid), d = parseYmd(day), lv = onLeave(uid, day), ind = indispo(uid, d);
   sheet(`<h2>${s ? "Changer le service" : "Ajouter un service"}</h2><p class="hint" style="margin:0">${esc(m?.display_name || "")} · ${esc(d.toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" }))}</p>
     ${lv ? `<p class="o-under-msg">${esc(m.display_name)} est en congé ce jour-là.</p>` : ""}${ind.length ? `<p class="o-under-msg">${esc(m.display_name)} n'est pas dispo ${esc(ind.map((a) => PARTS[a.part]).join(" ni "))} le ${DOW_LONG[isoDow(d) - 1]}.</p>` : ""}
-    ${!s && pl.d.templates.length ? `<div class="pl-tpls">${pl.d.templates.map((t) => `<button class="btn ghost" data-tp="${esc(t.id)}"><b>${esc(t.name)}</b> ${esc(hLabel(t.start_time))}–${esc(hLabel(t.end_time))}</button>`).join("")}</div><p class="hint" style="margin:0">ou choisis les heures :</p>` : ""}
+    ${!s && pl.d.templates.length ? `<div class="pl-tpls">${pl.d.templates.map((t) => `<button class="btn ghost" data-tp="${esc(t.id)}"><b>${esc(t.name)}</b> ${esc(hLabel(t.start_time))}–${esc(hLabel(t.end_time))}</button>`).join("")}</div><p class="hint" style="margin:0">ou règle les heures plus bas</p>` : ""}
     ${s ? "" : `<div class="stack sf2-who"><p class="kz-lbl">Qui travaille ?</p>
       <div class="sf2-quick"><button type="button" class="btn ghost small" data-grp="cuisine">Toute la cuisine</button><button type="button" class="btn ghost small" data-grp="salle">Toute la salle</button><button type="button" class="btn ghost small" data-grp="all">Tout le monde</button></div>
       <div class="sf2-chips">${pl.d.members.map((x) => { const off = onLeave(x.user_id, day); return `<label class="chip ${off ? "off" : ""}"><input type="checkbox" value="${esc(x.user_id)}" data-role="${esc(x.role)}" ${x.user_id === uid ? "checked" : ""} ${off ? "disabled" : ""}><span>${esc(x.display_name)}<small>${esc(off ? "en congé" : posteOf(x))}</small></span></label>`; }).join("")}</div></div>`}
     <form class="stack" id="sf2">
-      <div class="row2"><label class="field">Début<input id="sf2-a" type="time" required value="${s ? s.start_time.slice(0, 5) : ""}"></label><label class="field">Fin<input id="sf2-b" type="time" required value="${s ? s.end_time.slice(0, 5) : ""}"></label></div>
+      <div id="sf2-h"></div>
       <label class="field">Nom du service (facultatif)<input id="sf2-l" maxlength="30" value="${esc(s?.label || "")}" placeholder="Midi, soir, coupure…"></label>
       <div class="btns"><button class="btn primary">${s ? "Enregistrer" : "Ajouter"}</button>${s ? `<button type="button" class="btn danger" id="sf2-del">Supprimer</button>` : ""}</div>
     </form>`, (box, close) => {
@@ -3207,19 +3566,28 @@ function shiftForm(el, uid, day, s = null) {
       const allOn = target.every((c) => c.checked);
       target.forEach((c) => { c.checked = !allOn; });
     }));
-    const save = async (row) => {
+    const hours = hoursBar(box.querySelector("#sf2-h"), s ? [rangeOf(s.start_time, s.end_time)] : guessHours(uid, day));
+    const save = async (rows) => {
       const who = s ? [] : [...box.querySelectorAll(".sf2-chips input:checked")].map((c) => c.value);
       if (!s && !who.length) return toast("Choisis au moins une personne");
-      const r = s ? await sb.from("shifts").update(row).eq("id", s.id) : await sb.from("shifts").insert(who.map((u) => ({ ...row, restaurant_id: state.rid, user_id: u, day })));
+      let r = null, news = rows, n = who.length * rows.length;
+      if (s) { r = await sb.from("shifts").update(rows[0]).eq("id", s.id); news = rows.slice(1); who.push(s.user_id); }
+      if (news.length && !r?.error) r = await sb.from("shifts").insert(who.flatMap((u) => news.map((row) => ({ ...row, restaurant_id: state.rid, user_id: u, day }))));
       if (r.error) return toast(frError(r.error));
-      close(); toast(s ? "Service changé" : who.length > 1 ? `${who.length} services ajoutés` : "Service ajouté"); reloadPlanning(el);
+      close(); toast(s ? "Service changé" : n > 1 ? `${n} services ajoutés` : "Service ajouté"); reloadPlanning(el);
     };
-    box.querySelectorAll("[data-tp]").forEach((b) => b.addEventListener("click", () => { const t = pl.d.templates.find((x) => x.id === b.dataset.tp); save({ start_time: t.start_time, end_time: t.end_time, label: t.name }); }));
+    box.querySelectorAll("[data-tp]").forEach((b) => b.addEventListener("click", () => { const t = pl.d.templates.find((x) => x.id === b.dataset.tp); save([{ start_time: t.start_time, end_time: t.end_time, label: t.name }]); }));
     box.querySelector("#sf2").addEventListener("submit", (e) => {
       e.preventDefault();
-      const a = box.querySelector("#sf2-a").value, b = box.querySelector("#sf2-b").value;
-      if (!a || !b || a === b) return toast("Indique une heure de début et de fin différentes");
-      save({ start_time: a, end_time: b, label: box.querySelector("#sf2-l").value.trim() || null });
+      const rs = hours.get();
+      if (!rs) return;
+      if (!s) pl.last = rs.map((r) => r.slice());
+      const l = box.querySelector("#sf2-l").value.trim() || null;
+      /* « Midi » ou « Soir » ne convient pas aux deux services d'une coupure : chacun prend le sien */
+      const name = (a) => rs.length > 1 && /^(midi|soir)$/i.test(l || "") ? (a < 960 ? "Midi" : "Soir") : l;
+      /* Quand on change un service, celui qui lui ressemble le plus garde sa place */
+      if (s) { const [x, y] = rangeOf(s.start_time, s.end_time), same = (r) => Math.min(r[1], y) - Math.max(r[0], x); rs.sort((p, q) => same(q) - same(p)); }
+      save(rs.map(([a, b]) => ({ start_time: hhmm(a), end_time: hhmm(b), label: name(a) })));
     });
     box.querySelector("#sf2-del")?.addEventListener("click", async () => {
       const { error } = await sb.from("shifts").delete().eq("id", s.id);
@@ -3233,17 +3601,19 @@ function templatesForm(el) {
   sheet(`<h2>Services types</h2><p class="hint" style="margin:0">Crée-les une fois, puis pose-les en un clic sur le planning.</p>
     <ul class="pd-lots">${pl.d.templates.map((t) => `<li><span><b>${esc(t.name)}</b> ${esc(hLabel(t.start_time))}–${esc(hLabel(t.end_time))}</span><button class="o-del" data-del="${esc(t.id)}" aria-label="Supprimer ${esc(t.name)}">×</button></li>`).join("") || `<li class="hint">Aucun pour l'instant.</li>`}</ul>
     <form class="stack" id="tp"><div class="row2"><label class="field">Nom<input id="tp-n" maxlength="30" required placeholder="Midi"></label><span></span></div>
-      <div class="row2"><label class="field">Début<input id="tp-a" type="time" required value="11:00"></label><label class="field">Fin<input id="tp-b" type="time" required value="15:00"></label></div>
+      <div id="tp-h"></div>
       <button class="btn primary">Ajouter</button></form>`, (box, close) => {
     box.querySelectorAll("[data-del]").forEach((b) => b.addEventListener("click", async () => {
       const { error } = await sb.from("shift_templates").delete().eq("id", b.dataset.del);
       if (error) return toast(frError(error));
       close(); await loadPlanning(); templatesForm(el);
     }));
+    const hours = hoursBar(box.querySelector("#tp-h"), [[600, 900]], 1);
     box.querySelector("#tp").addEventListener("submit", async (e) => {
       e.preventDefault();
-      const a = box.querySelector("#tp-a").value, b = box.querySelector("#tp-b").value;
-      if (a === b) return toast("Début et fin doivent être différents");
+      const rs = hours.get();
+      if (!rs) return;
+      const [a, b] = rs[0].map(hhmm);
       const { error } = await sb.from("shift_templates").insert({ restaurant_id: state.rid, name: box.querySelector("#tp-n").value.trim(), start_time: a, end_time: b });
       if (error) return toast(frError(error));
       close(); await loadPlanning(); drawPlanning(el); templatesForm(el);
@@ -3666,6 +4036,7 @@ function renderTeamDone(list) {
 
 /* ---------- Démarrage ---------- */
 async function start() {
+  if (carteCode()) return renderPublicCarte(carteCode());
   if (legalId()) return renderLegal(legalId());
   if (state.recovery) return renderAuth("newpass");
   if (!state.session) {
@@ -3680,6 +4051,8 @@ async function start() {
 }
 
 window.addEventListener("hashchange", () => {
+  if (carteCode()) return start();
+  if ($app.querySelector(".pc")) return location.reload();
   if (legalId()) return renderLegal(legalId());
   if (state.session && me()) return renderShell();
   if (!state.session && !state.recovery && !/access_token|error=/.test(location.hash)) start();
