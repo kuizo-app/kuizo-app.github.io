@@ -78,10 +78,10 @@ const PAGES = [
   { id: "stock", label: "Stock", icon: "box", roles: ["patron", "cuisine"], text: "Ajoute tes produits à la main ou en scannant le code-barres, suis les dates de péremption et reçois une alerte avant qu'un produit manque." },
   { id: "commandes", label: "Commandes", icon: "truck", roles: ["patron", "cuisine"], text: "Kuizo prépare la commande de chaque fournisseur avec ce qu'il faut racheter, tu l'envoies par WhatsApp, SMS ou e-mail, et la livraison entre dans le stock." },
   { id: "fiches", label: "Fiches techniques", short: "Fiches", icon: "book", roles: ["patron", "cuisine"], text: "Note les ingrédients de chaque plat : Kuizo calcule le coût de la portion, ta marge, et te prévient quand un plat coûte trop cher." },
-  { id: "inventaire", label: "Inventaire", icon: "clip", roles: ["patron", "cuisine", "salle"] },
-  { id: "planning", label: "Planning", icon: "cal", roles: ["patron", "cuisine", "salle"], text: "Le planning de la semaine, les dispos de chacun, les congés, les échanges de services et le pointage." },
-  { id: "exports", label: "Exports", icon: "dl", roles: ["patron"] },
-  { id: "equipe", label: "Équipe", icon: "team", roles: ["patron"] },
+  { id: "inventaire", label: "Inventaire", icon: "clip", roles: ["patron", "cuisine", "salle"], parent: "stock" },
+  { id: "planning", label: "Planning", group: "Équipe", groupIcon: "team", icon: "cal", roles: ["patron", "cuisine", "salle"], text: "Le planning de la semaine, les dispos de chacun, les congés, les échanges de services et le pointage." },
+  { id: "equipe", label: "Équipe", sub: "Membres", icon: "team", roles: ["patron"], parent: "planning" },
+  { id: "exports", label: "Exports", sub: "Paie et compta", icon: "dl", roles: ["patron"], parent: "planning" },
   { id: "reglages", label: "Réglages", icon: "gear", roles: ["patron", "cuisine", "salle"] }
 ];
 
@@ -259,15 +259,19 @@ function renderShell() {
   const m = me();
   const picker = state.memberships.length > 1
     ? `<select id="pick" aria-label="Changer de restaurant">${state.memberships.map((x) => `<option value="${esc(x.restaurant_id)}" ${x.restaurant_id === state.rid ? "selected" : ""}>${esc(x.restaurants?.name)}</option>`).join("")}</select>` : "";
-  const mobileNav = allowed.length <= 5 ? allowed : allowed.slice(0, 4);
-  const moreNav = allowed.length <= 5 ? [] : allowed.slice(4);
+  /* Le menu ne montre que les grandes pages ; les autres sont en onglets en haut de leur page */
+  const topOf = (p) => p.parent && allowed.some((x) => x.id === p.parent) ? p.parent : p.id;
+  const mainNav = allowed.filter((p) => topOf(p) === p.id), cur = topOf(page), family = allowed.filter((p) => topOf(p) === cur);
+  const navName = (p) => p.group && allowed.some((x) => x.parent === p.id) ? p.group : p.label;
+  const navIcon = (p) => navName(p) === p.group ? p.groupIcon : p.icon;
+  const mobileNav = mainNav.length > 5 ? mainNav.filter((p) => p.id !== "reglages") : mainNav;
   const gear = !mobileNav.some((p) => p.id === "reglages") ? `<a class="top-gear" href="#reglages" aria-label="Réglages">${svg("gear")}</a>` : "";
   $app.innerHTML = `<div class="shell">
     <aside class="side">
       <div class="brand"><div class="logo-mark">${TOQUE}</div><span class="wordmark">kuizo</span></div>
       <div class="resto-pick"><small>Restaurant</small><strong>${esc(resto()?.name)}</strong>${picker}</div>
       <button type="button" class="q-btn" data-q>${svg("search")}<span>Rechercher</span><kbd>${/Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl"} K</kbd></button>
-      <nav class="nav">${allowed.map((p) => `<a href="#${p.id}" class="${["planning", "exports", "reglages"].includes(p.id) ? "gap" : ""}" ${p.id === page.id ? 'aria-current="page"' : ""}>${svg(p.icon)}${p.label}${p.soon ? '<span class="soon">bientôt</span>' : ""}</a>`).join("")}</nav>
+      <nav class="nav">${mainNav.map((p) => `<a href="#${p.id}" ${p.id === cur ? 'aria-current="page"' : ""}>${svg(navIcon(p))}${navName(p)}</a>`).join("")}</nav>
       <div class="side-foot">
         <div class="me"><div class="avatar">${esc(initials(m.display_name))}</div><div><strong>${esc(m.display_name)}</strong><small>${esc(posteOf(m))}</small></div></div>
         <button class="btn ghost small" id="logout">Se déconnecter</button>
@@ -277,17 +281,13 @@ function renderShell() {
       <header class="topbar"><div class="logo-mark">${TOQUE}</div><strong>${esc(resto()?.name)}</strong>${picker.replace('id="pick"', 'id="pick-m"')}<button type="button" class="top-gear" data-q aria-label="Rechercher">${svg("search")}</button>${gear}</header>
       ${resto()?.is_demo && state.admin ? `<div class="demo-bar"><span><b>Resto démo</b> · Voir comme</span><span class="demo-roles">${["patron", "cuisine", "salle"].map((r) => `<button data-role="${r}" aria-pressed="${m.role === r}">${ROLES[r]}</button>`).join("")}</span><button class="demo-reset" id="demo-reset">Remettre à zéro</button></div>` : ""}
       ${resto()?.plan === "essai" && !resto()?.is_demo && myRole() === "patron" && accessOf() === "pro" ? `<div class="trial-bar"><span>Essai gratuit : encore <b>${trialDays()} jour${trialDays() > 1 ? "s" : ""}</b></span><a href="#reglages">Choisir une formule</a></div>` : ""}
+      ${family.length > 1 ? `<nav class="subnav" aria-label="${esc(navName(family[0]))}"><div>${family.map((p) => `<a href="#${p.id}" ${p.id === page.id ? 'aria-current="page"' : ""}>${p.sub || p.label}</a>`).join("")}</div></nav>` : ""}
       <main class="main" id="page"></main>
     </div>
-    <nav class="bottom">${mobileNav.map((p) => `<a href="#${p.id}" ${p.id === page.id ? 'aria-current="page"' : ""}>${svg(p.icon)}${p.short || p.label}</a>`).join("")}${moreNav.length ? `<button type="button" id="nav-more" ${moreNav.some((p) => p.id === page.id) ? 'aria-current="page"' : ""}>${svg("dots")}${moreNav.some((p) => p.id === page.id) ? esc(page.short || page.label) : "Plus"}</button>` : ""}</nav>
+    <nav class="bottom">${mobileNav.map((p) => `<a href="#${p.id}" ${p.id === cur ? 'aria-current="page"' : ""}>${svg(navIcon(p))}${p.short || navName(p)}</a>`).join("")}</nav>
   </div>`;
   document.getElementById("logout").addEventListener("click", () => sb.auth.signOut());
   $app.querySelectorAll("[data-q]").forEach((b) => b.addEventListener("click", openSearch));
-  document.getElementById("nav-more")?.addEventListener("click", () => {
-    sheet(`<h2>Plus</h2><nav class="more-nav">${moreNav.map((p) => `<a href="#${p.id}" ${p.id === page.id ? 'aria-current="page"' : ""}>${svg(p.icon)}<span>${p.label}</span>${p.soon ? '<span class="soon">bientôt</span>' : ""}</a>`).join("")}</nav>`, (box, close) => {
-      box.querySelectorAll("a").forEach((a) => a.addEventListener("click", () => close()));
-    });
-  });
   document.querySelectorAll(".demo-roles [data-role]").forEach((b) => b.addEventListener("click", async () => {
     if (b.dataset.role === myRole()) return;
     const { error } = await sb.rpc("demo_set_role", { p_restaurant: state.rid, p_role: b.dataset.role });
@@ -975,14 +975,15 @@ function formulaCard() {
   let head;
   if (r.plan === "gratuit") head = `<p style="margin:0"><span class="tag ok">Gratuit à vie</span></p><p class="hint" style="margin:0">${esc(r.name)} ne paiera jamais Kuizo.</p>`;
   else if (r.is_demo) head = `<p style="margin:0"><span class="tag info">Resto démo</span></p>`;
-  else if (r.plan === "essai" && acc === "pro") head = `<p style="margin:0"><span class="tag info">Essai gratuit</span> encore <b>${trialDays(r)} jour${trialDays(r) > 1 ? "s" : ""}</b>, jusqu'au ${esc(new Date(r.trial_ends_at).toLocaleDateString("fr-FR", { day: "numeric", month: "long" }))}.</p><p class="hint" style="margin:0">Tout est compris pendant l'essai, même l'IA. Choisis ta formule quand tu veux.</p>`;
+  else if (r.plan === "essai" && acc === "pro") head = `<p style="margin:0"><span class="tag info">Essai gratuit</span> encore <b>${trialDays(r)} jour${trialDays(r) > 1 ? "s" : ""}</b>, jusqu'au ${esc(new Date(r.trial_ends_at).toLocaleDateString("fr-FR", { day: "numeric", month: "long" }))}.</p><p class="hint" style="margin:0">Tout est compris pendant l'essai. Choisis ta formule quand tu veux.</p>`;
   else if (acc === "fini") head = `<p style="margin:0"><span class="tag bad">${r.plan === "essai" ? "Essai terminé" : "Abonnement arrêté"}</span></p>`;
   else head = `<p style="margin:0"><span class="tag ok">Formule ${esc(PLANS[r.plan]?.name || r.plan)}</span> ${r.billing_period === "an" ? `${fmtPrix(PLANS[r.plan].an)} par an` : `${fmtPrix(PLANS[r.plan].mois)} par mois`}</p>
     ${r.sub_status === "past_due" ? `<p class="error" style="margin:0">Le dernier paiement n'est pas passé. Mets à jour ta carte.</p>` : r.paid_until ? `<p class="hint" style="margin:0">Payé jusqu'au ${esc(new Date(r.paid_until).toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric" }))}.</p>` : ""}
     <button type="button" class="btn ghost" id="s-portal">Gérer mon abonnement</button>`;
   const choose = r.plan !== "gratuit" && !r.is_demo && !r.stripe_subscription_id ? `<div id="s-plans">${planCards(null)}</div>` : r.plan === "essentiel" && acc !== "fini" ? `<p class="hint" style="margin:0">Tu veux l'IA ? Passe en Pro depuis « Gérer mon abonnement ».</p>` : "";
-  return `<div class="card stack" id="f-formule"><h3>Ta formule</h3>${head}${choose}
-    ${r.plan !== "gratuit" ? `<form class="stack" id="f-code"><label class="field">Tu as un code ?<input id="s-code" maxlength="40" autocomplete="off" autocapitalize="characters" placeholder="KUIZO-XXXX-XXXX-XXXX"></label><button class="btn ghost">Valider le code</button></form>` : ""}</div>`;
+  return `<div class="card" id="f-formule"><div class="set-h"><h3>Ta formule</h3>${head}</div>
+    <div class="set-b">${choose}
+    ${r.plan !== "gratuit" ? `<form class="set-code" id="f-code"><label class="field">Tu as un code ?<input id="s-code" maxlength="40" autocomplete="off" autocapitalize="characters" placeholder="KUIZO-XXXX-XXXX-XXXX"></label><button class="btn ghost">Valider le code</button></form>` : ""}</div></div>`;
 }
 function wireFormulaCard(el) {
   const box = el.querySelector("#f-formule"); if (!box) return;
@@ -1170,27 +1171,28 @@ async function renderTeam(el, msg = "") {
 function renderSettings(el, msg = "") {
   const m = me(), r = resto();
   el.innerHTML = `<div class="page-head"><div><h1>Réglages</h1><p>${esc(state.session.user.email)}</p></div></div>
-    <div class="grid2">
-      <form class="card stack" id="f-me">
-        <h3>Ton profil</h3>
-        <label class="field">Ton prénom dans ${esc(r?.name)}<input id="s-me" maxlength="60" required value="${esc(m.display_name)}"></label>
-        <button class="btn primary">Enregistrer</button>
+    <div class="set">
+      <form class="card" id="f-me">
+        <div class="set-h"><h3>Ton profil</h3><p>Le nom que voit ton équipe.</p></div>
+        <div class="set-b"><label class="field">Ton prénom<input id="s-me" maxlength="60" required value="${esc(m.display_name)}"></label>
+          <button class="btn primary">Enregistrer</button></div>
       </form>
-      ${m.role === "patron" ? `<form class="card stack" id="f-r">
-        <h3>Le restaurant</h3>
-        <label class="field">Nom<input id="s-name" maxlength="80" required value="${esc(r?.name)}"></label>
-        <label class="field">Ville<input id="s-city" maxlength="80" value="${esc(r?.city || "")}"></label>
-        <button class="btn primary">Enregistrer</button>
+      ${m.role === "patron" ? `<form class="card" id="f-r">
+        <div class="set-h"><h3>Le restaurant</h3><p>Affiché dans le menu, sur les commandes et sur les exports.</p></div>
+        <div class="set-b"><div class="row2"><label class="field">Nom<input id="s-name" maxlength="80" required value="${esc(r?.name)}"></label>
+          <label class="field">Ville<input id="s-city" maxlength="80" value="${esc(r?.city || "")}"></label></div>
+          <button class="btn primary">Enregistrer</button></div>
       </form>
-      <div class="card stack"><h3>Un autre établissement ?</h3><p class="hint" style="margin:0">Crée un deuxième restaurant. Tu passeras de l'un à l'autre en haut du menu.</p><button class="btn ghost" id="s-new">Créer un restaurant</button></div>
-      ${formulaCard()}` : ""}
-      ${state.admin ? `<div class="card stack admin-card" id="admin">
-        <h3>Outils Kuizo <span class="tag info">toi seul</span></h3>
-        <p class="hint" style="margin:0">Un resto démo rempli de fausses données, où tu peux changer de rôle et tout remettre à zéro.</p>
-        <button class="btn ghost" id="a-demo">Créer un resto démo</button>
-        <h3 style="margin-top:6px">Codes gratuits à vie</h3>
-        <form class="o-addp" id="a-code"><input id="a-note" maxlength="80" placeholder="Pour qui ? (facultatif)" aria-label="Pour qui"><input id="a-uses" inputmode="numeric" value="1" aria-label="Nombre d'utilisations" title="Nombre de restos qui peuvent l'utiliser"><button class="btn primary small">Créer un code</button></form>
-        <ul class="pd-hist" id="a-codes"><li class="hint">Chargement…</li></ul>
+      ${formulaCard()}
+      <div class="card"><div class="set-h"><h3>Autre établissement</h3><p>Tu passeras de l'un à l'autre en haut du menu.</p></div>
+        <div class="set-b"><button class="btn ghost" id="s-new">Créer un restaurant</button></div></div>` : ""}
+      ${state.admin ? `<div class="card" id="admin">
+        <div class="set-h"><h3>Outils Kuizo</h3><p>Visible par toi seul.</p></div>
+        <div class="set-b"><h4>Resto démo</h4><p class="hint">Rempli de fausses données. Tu peux y changer de rôle et tout remettre à zéro.</p>
+          <button class="btn ghost" id="a-demo">Créer un resto démo</button>
+          <h4>Codes gratuits à vie</h4>
+          <form class="o-addp" id="a-code"><input id="a-note" maxlength="80" placeholder="Pour qui ? (facultatif)" aria-label="Pour qui"><input id="a-uses" inputmode="numeric" value="1" aria-label="Nombre d'utilisations" title="Nombre de restos qui peuvent l'utiliser"><button class="btn primary small">Créer un code</button></form>
+          <ul class="pd-hist" id="a-codes"><li class="hint">Chargement…</li></ul></div>
       </div>` : ""}
     </div>${msg}<p class="hint legal-links">${legalLinks()}</p>`;
   document.getElementById("f-me").addEventListener("submit", async (e) => {
@@ -1313,7 +1315,7 @@ function drawStock(el) {
     .map((g) => ({ ...g, items: list.filter((p) => (p.zone_id || null) === g.id) })).filter((g) => g.items.length);
   const hasNone = stock.products.some((p) => !p.zone_id);
   el.innerHTML = `<div class="page-head"><div><h1>Stock</h1><p>${stock.products.length} produit${stock.products.length > 1 ? "s" : ""}</p></div>
-      <div class="btns"><button class="btn ghost small" id="s-facture">${svg("cam")}Facture</button><button class="btn ghost small" id="s-scan">${svg("scan")}Scanner</button><button class="btn ghost small" id="s-inv">Inventaire</button><button class="btn ghost small" id="s-zones">Zones</button><button class="btn primary small" id="s-add">+ Ajouter un produit</button></div></div>
+      <div class="btns"><button class="btn ghost small" id="s-facture">${svg("cam")}Facture</button><button class="btn ghost small" id="s-scan">${svg("scan")}Scanner</button><button class="btn ghost small" id="s-zones">Zones</button><button class="btn primary small" id="s-add">+ Ajouter un produit</button></div></div>
     ${soon.length || low.length ? `<div class="alerts">
       ${soon.length ? `<button class="alert warn ${stock.filter === "soon" ? "on" : ""}" data-f="soon"><strong>${soon.length} à utiliser vite</strong><span>${esc(soon.slice(0, 3).map((p) => p.name).join(", "))}${soon.length > 3 ? "…" : ""}</span></button>` : ""}
       ${low.length ? `<button class="alert bad ${stock.filter === "low" ? "on" : ""}" data-f="low"><strong>${low.length} à racheter</strong><span>${esc(low.slice(0, 3).map((p) => p.name).join(", "))}${low.length > 3 ? "…" : ""}</span></button>` : ""}
@@ -1339,7 +1341,6 @@ function drawStock(el) {
   el.querySelectorAll("#s-add, #s-add2").forEach((b) => b.addEventListener("click", () => productForm(el)));
   el.querySelector("#s-scan").addEventListener("click", () => scanFlow(el));
   el.querySelector("#s-facture").addEventListener("click", () => invoiceFlow(() => refresh(el)));
-  el.querySelector("#s-inv").addEventListener("click", () => { location.hash = "#inventaire"; });
   el.querySelector("#s-zones").addEventListener("click", () => zonesForm(el));
   el.querySelectorAll(".s-list [data-act]").forEach((b) => b.addEventListener("click", () => {
     const p = byId(b.closest("li").dataset.id);
@@ -1963,7 +1964,7 @@ function computeCompta() {
 
 async function renderExports(el) {
   if (!xp.month) { const n = new Date(); xp.month = new Date(n.getFullYear(), n.getMonth() - (n.getDate() < 8 ? 1 : 0), 1); }
-  el.innerHTML = `<div class="page-head"><div><h1>Exports</h1><p>Chargement…</p></div></div>`;
+  el.innerHTML = `<div class="page-head"><div><h1>Paie et compta</h1><p>Chargement…</p></div></div>`;
   try { await loadExports(); } catch (e) { el.innerHTML += `<p class="error">${esc(frError(e))}</p>`; return; }
   drawExports(el);
 }
@@ -1972,7 +1973,7 @@ function drawExports(el) {
   const P = xp.pay, C = computeCompta(), d = xp.d;
   const nFlags = P.reduce((t, p) => t + p.flags.length, 0);
   const cur = new Date(), isCur = xp.month.getFullYear() === cur.getFullYear() && xp.month.getMonth() === cur.getMonth();
-  el.innerHTML = `<div class="page-head"><div><h1>Exports</h1><p>Les heures pour la paie et les chiffres pour le comptable, à télécharger.</p></div></div>
+  el.innerHTML = `<div class="page-head"><div><h1>Paie et compta</h1><p>Les heures et les chiffres du mois, à télécharger pour ton comptable.</p></div></div>
     <div class="xp-month"><button class="btn ghost small" id="xp-prev" aria-label="Mois d'avant">‹</button><strong>${esc(MOIS_CAP(xp.month))}</strong><button class="btn ghost small" id="xp-next" aria-label="Mois d'après" ${isCur ? "disabled" : ""}>›</button>${isCur ? `<span class="tag warn">Mois pas fini</span>` : ""}</div>
 
     <section class="card stack xp-card">
