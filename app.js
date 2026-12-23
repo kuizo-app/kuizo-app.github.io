@@ -65,7 +65,9 @@ const icons = {
   dots: '<circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/>',
   cam: '<path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13.5" r="3.5"/>',
   spark: '<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z"/>',
+  dl: '<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>',
   clip: '<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V3h6v1M9 10h6M9 14h6M9 18h3"/>',
+  search: '<circle cx="11" cy="11" r="7"/><path d="M16.5 16.5L21 21"/>',
   scan: '<path d="M4 7V5a1 1 0 0 1 1-1h2M17 4h2a1 1 0 0 1 1 1v2M20 17v2a1 1 0 0 1-1 1h-2M7 20H5a1 1 0 0 1-1-1v-2"/><path d="M8 8v8M11 8v8M14 8v8M17 8v8"/>'
 };
 const svg = (name) => `<svg viewBox="0 0 24 24" aria-hidden="true">${icons[name]}</svg>`;
@@ -78,6 +80,7 @@ const PAGES = [
   { id: "fiches", label: "Fiches techniques", short: "Fiches", icon: "book", roles: ["patron", "cuisine"], text: "Note les ingrédients de chaque plat : Kuizo calcule le coût de la portion, ta marge, et te prévient quand un plat coûte trop cher." },
   { id: "inventaire", label: "Inventaire", icon: "clip", roles: ["patron", "cuisine", "salle"] },
   { id: "planning", label: "Planning", icon: "cal", roles: ["patron", "cuisine", "salle"], text: "Le planning de la semaine, les dispos de chacun, les congés, les échanges de services et le pointage." },
+  { id: "exports", label: "Exports", icon: "dl", roles: ["patron"] },
   { id: "equipe", label: "Équipe", icon: "team", roles: ["patron"] },
   { id: "reglages", label: "Réglages", icon: "gear", roles: ["patron", "cuisine", "salle"] }
 ];
@@ -102,16 +105,15 @@ const myRole = () => me()?.role;
 
 /* ---------- Connexion ---------- */
 function renderAuth(mode = "login", msg = "") {
-  const feats = [["box", "Stock et dates de péremption"], ["truck", "Commandes aux fournisseurs"], ["book", "Coût de chaque plat"], ["cal", "Planning de l'équipe"]];
+  const tk = [["Dates limites", "Crème liquide", "Périme demain"], ["Avant 14 h", "Commande Metro", "3 produits, prête à partir"], ["Équipe", "Samedi soir", "Le service est complet"]];
   $app.innerHTML = `<div class="auth">
     <section class="auth-side">
-      <div class="brand"><div class="logo-mark">${TOQUE}</div><span class="wordmark">kuizo</span></div>
-      <div><h1>Toute ta brigade dans une seule appli.</h1>
-      <p>Le stock, les commandes, le coût des plats et le planning de l'équipe, sur ordinateur, tablette et téléphone.</p></div>
-      <ul class="features">${feats.map(([i, t]) => `<li><span>${svg(i)}</span>${t}</li>`).join("")}</ul>
+      <a class="brand" href="#" aria-label="Kuizo, page de présentation"><div class="logo-mark">${TOQUE}</div><span class="wordmark">kuizo</span></a>
+      <div class="rail" aria-hidden="true"><ul class="tickets">${tk.map(([a, t, c]) => `<li><span class="ticket"><span class="t-when">${a}</span><b>${t}</b><span>${c}</span></span></li>`).join("")}</ul></div>
+      <h1>${mode === "signup" ? "Bienvenue en cuisine." : "Le service t'attend."}</h1>
     </section>
     <section class="auth-main"><div class="auth-card">
-      <a class="linkbtn" href="#" style="text-decoration:none">← Découvrir Kuizo</a>
+      <a class="linkbtn" href="#">Retour à la présentation</a>
       ${mode === "reset" ? `
         <h2>Mot de passe oublié</h2>
         <p class="hint">Entre ton e-mail : tu vas recevoir un lien pour en choisir un nouveau.</p>
@@ -129,7 +131,7 @@ function renderAuth(mode = "login", msg = "") {
           <button class="btn primary full">Enregistrer</button>
         </form>`
       : `
-        <h2>${mode === "signup" ? "Crée ton compte" : "Content de te revoir"}</h2>
+        <h2>${mode === "signup" ? "Crée ton compte" : "Connecte-toi"}</h2>
         <div class="tabs-auth" role="tablist">
           <button role="tab" data-mode="login" aria-selected="${mode === "login"}">Connexion</button>
           <button role="tab" data-mode="signup" aria-selected="${mode === "signup"}">Inscription</button>
@@ -146,6 +148,7 @@ function renderAuth(mode = "login", msg = "") {
         ${mode === "login" ? '<button class="linkbtn" id="forgot">Mot de passe oublié ?</button>' : '<p class="hint">Tu as été invité par ton patron ? Inscris-toi avec l\'adresse e-mail qu\'il a utilisée : tu rejoindras ton restaurant automatiquement.</p>'}`}
     </div></section></div>`;
 
+  scrollTo(0, 0);
   $app.querySelectorAll("[data-mode]").forEach((b) => b.addEventListener("click", () => {
     const h = b.dataset.mode === "signup" ? "#inscription" : "#connexion";
     if (location.hash !== h) history.replaceState(null, "", h);
@@ -263,14 +266,15 @@ function renderShell() {
     <aside class="side">
       <div class="brand"><div class="logo-mark">${TOQUE}</div><span class="wordmark">kuizo</span></div>
       <div class="resto-pick"><small>Restaurant</small><strong>${esc(resto()?.name)}</strong>${picker}</div>
-      <nav class="nav">${allowed.map((p) => `<a href="#${p.id}" ${p.id === page.id ? 'aria-current="page"' : ""}>${svg(p.icon)}${p.label}${p.soon ? '<span class="soon">bientôt</span>' : ""}</a>`).join("")}</nav>
+      <button type="button" class="q-btn" data-q>${svg("search")}<span>Rechercher</span><kbd>${/Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl"} K</kbd></button>
+      <nav class="nav">${allowed.map((p) => `<a href="#${p.id}" class="${["planning", "exports", "reglages"].includes(p.id) ? "gap" : ""}" ${p.id === page.id ? 'aria-current="page"' : ""}>${svg(p.icon)}${p.label}${p.soon ? '<span class="soon">bientôt</span>' : ""}</a>`).join("")}</nav>
       <div class="side-foot">
         <div class="me"><div class="avatar">${esc(initials(m.display_name))}</div><div><strong>${esc(m.display_name)}</strong><small>${esc(posteOf(m))}</small></div></div>
         <button class="btn ghost small" id="logout">Se déconnecter</button>
       </div>
     </aside>
     <div>
-      <header class="topbar"><div class="logo-mark">${TOQUE}</div><strong>${esc(resto()?.name)}</strong>${picker.replace('id="pick"', 'id="pick-m"')}${gear}</header>
+      <header class="topbar"><div class="logo-mark">${TOQUE}</div><strong>${esc(resto()?.name)}</strong>${picker.replace('id="pick"', 'id="pick-m"')}<button type="button" class="top-gear" data-q aria-label="Rechercher">${svg("search")}</button>${gear}</header>
       ${resto()?.is_demo && state.admin ? `<div class="demo-bar"><span><b>Resto démo</b> · Voir comme</span><span class="demo-roles">${["patron", "cuisine", "salle"].map((r) => `<button data-role="${r}" aria-pressed="${m.role === r}">${ROLES[r]}</button>`).join("")}</span><button class="demo-reset" id="demo-reset">Remettre à zéro</button></div>` : ""}
       ${resto()?.plan === "essai" && !resto()?.is_demo && myRole() === "patron" && accessOf() === "pro" ? `<div class="trial-bar"><span>Essai gratuit : encore <b>${trialDays()} jour${trialDays() > 1 ? "s" : ""}</b></span><a href="#reglages">Choisir une formule</a></div>` : ""}
       <main class="main" id="page"></main>
@@ -278,6 +282,7 @@ function renderShell() {
     <nav class="bottom">${mobileNav.map((p) => `<a href="#${p.id}" ${p.id === page.id ? 'aria-current="page"' : ""}>${svg(p.icon)}${p.short || p.label}</a>`).join("")}${moreNav.length ? `<button type="button" id="nav-more" ${moreNav.some((p) => p.id === page.id) ? 'aria-current="page"' : ""}>${svg("dots")}${moreNav.some((p) => p.id === page.id) ? esc(page.short || page.label) : "Plus"}</button>` : ""}</nav>
   </div>`;
   document.getElementById("logout").addEventListener("click", () => sb.auth.signOut());
+  $app.querySelectorAll("[data-q]").forEach((b) => b.addEventListener("click", openSearch));
   document.getElementById("nav-more")?.addEventListener("click", () => {
     sheet(`<h2>Plus</h2><nav class="more-nav">${moreNav.map((p) => `<a href="#${p.id}" ${p.id === page.id ? 'aria-current="page"' : ""}>${svg(p.icon)}<span>${p.label}</span>${p.soon ? '<span class="soon">bientôt</span>' : ""}</a>`).join("")}</nav>`, (box, close) => {
       box.querySelectorAll("a").forEach((a) => a.addEventListener("click", () => close()));
@@ -302,7 +307,13 @@ function renderShell() {
     try { localStorage.setItem("kuizo.rid", state.rid); } catch {}
     location.hash = "#accueil"; renderShell();
   }));
-  renderPage(page);
+  scrollTo(0, 0);
+  const el = document.getElementById("page");
+  Promise.resolve(renderPage(page)).then(() => {
+    if (!pendingOpen || !el.isConnected) return;
+    const p = pendingOpen; pendingOpen = null;
+    if (p.page === page.id && accessOf() !== "fini") p.fn(el);
+  });
 }
 
 async function renderPage(page) {
@@ -313,10 +324,112 @@ async function renderPage(page) {
   if (page.id === "fiches") return renderFiches(el);
   if (page.id === "planning") return renderPlanning(el);
   if (page.id === "inventaire") return renderInventaire(el);
+  if (page.id === "exports") return renderExports(el);
   if (page.soon) return renderSoon(el, page);
   if (page.id === "accueil") return renderHome(el);
   if (page.id === "equipe") return renderTeam(el);
   if (page.id === "reglages") return renderSettings(el);
+}
+
+/* ---------- Recherche rapide ---------- */
+let pendingOpen = null;
+/* Ouvre une page, puis une fiche dedans une fois la page chargée */
+function goTo(pageId, fn) {
+  pendingOpen = fn ? { page: pageId, fn } : null;
+  if (currentPage().id === pageId && location.hash === "#" + pageId) return renderShell();
+  location.hash = "#" + pageId;
+}
+async function openSearch() {
+  if (document.querySelector(".q-bg") || document.querySelector(".sheet-bg") || !me()) return;
+  closePop();
+  const role = myRole(), kitchen = role !== "salle", isP = role === "patron", open = accessOf() !== "fini";
+  const pages = PAGES.filter((p) => p.roles.includes(role)).map((p) => ({ t: p.label, s: "Page", i: p.icon, k: "", go: () => goTo(p.id) }));
+  const acts = !open ? [] : [
+    kitchen && { t: "Ajouter un produit", s: "Stock", i: "box", k: "nouveau creer", go: () => goTo("stock", (el) => productForm(el)) },
+    kitchen && { t: "Scanner un code-barres", s: "Stock", i: "scan", k: "scan", go: () => goTo("stock", (el) => scanFlow(el)) },
+    kitchen && { t: "Lire une facture", s: "Stock", i: "cam", k: "photo ia livraison", go: () => goTo("stock", (el) => invoiceFlow(() => refresh(el))) },
+    kitchen && { t: "Voir ce qu'il faut commander", s: "Commandes", i: "truck", k: "racheter acheter manque", go: () => { ord.tab = "acommander"; goTo("commandes"); } },
+    kitchen && { t: "Ajouter un fournisseur", s: "Commandes", i: "phone", k: "nouveau creer", go: () => { ord.tab = "fournisseurs"; goTo("commandes", (el) => supplierForm(el)); } },
+    kitchen && { t: "Créer un plat", s: "Fiches techniques", i: "book", k: "nouvelle fiche recette ajouter", go: () => goTo("fiches", (el) => newRecipe(el, "plat")) },
+    isP && { t: "Voir les demandes de congé", s: "Planning", i: "cal", k: "conges echange valider absence", go: () => { pl.tab = "demandes"; goTo("planning"); } },
+    !isP && { t: "Demander un congé", s: "Planning", i: "cal", k: "conges absence dispo vacances", go: () => { pl.tab = "dispos"; goTo("planning"); } },
+    isP && { t: "Télécharger les heures pour la paie", s: "Exports", i: "dl", k: "excel pdf salaire comptable", go: () => goTo("exports") }
+  ].filter(Boolean);
+  let data = [];
+  const bg = document.createElement("div");
+  bg.className = "q-bg";
+  bg.innerHTML = `<div class="q" role="dialog" aria-modal="true" aria-label="Recherche rapide">
+    <div class="q-top">${svg("search")}<input id="q-in" type="text" role="combobox" aria-expanded="true" aria-controls="q-res" autocomplete="off" spellcheck="false" placeholder="${kitchen ? "Un produit, un plat, un fournisseur, une action" : "Une page ou une action"}" aria-label="Rechercher dans Kuizo"><button type="button" class="q-x">Fermer</button></div>
+    <ul id="q-res" role="listbox"></ul></div>`;
+  document.body.appendChild(bg);
+  const back = document.activeElement, inp = bg.querySelector("#q-in"), ul = bg.querySelector("#q-res");
+  let list = [], at = 0;
+  const close = () => { bg.remove(); document.removeEventListener("keydown", keys, true); if (back?.isConnected) back.focus?.(); };
+  const pick = (n) => { const x = list[n]; if (!x) return; close(); x.go(); };
+  const draw = () => {
+    const words = normTxt(inp.value).split(/\s+/).filter(Boolean);
+    const score = (x) => { const t = normTxt(x.t), all = t + " " + normTxt(x.s) + " " + (x.k || ""); if (!words.every((w) => all.includes(w))) return -1; return (t.startsWith(words[0]) ? 4 : 0) + words.filter((w) => t.includes(w)).length; };
+    list = words.length ? [...acts, ...pages, ...data].map((x) => [score(x), x]).filter(([n]) => n >= 0).sort((a, b) => b[0] - a[0]).slice(0, 9).map(([, x]) => x) : [...acts.slice(0, 5), ...pages.slice(0, 4)];
+    at = 0;
+    ul.innerHTML = list.length ? list.map((x, n) => `<li role="option" id="q-${n}" data-n="${n}" aria-selected="${n === 0}">${svg(x.i)}<span><b>${esc(x.t)}</b><small>${esc(x.s)}</small></span>${x.tag || ""}</li>`).join("") : `<li class="q-none">Rien à ce nom. Essaie avec un autre mot.</li>`;
+    inp.setAttribute("aria-activedescendant", list.length ? "q-0" : "");
+  };
+  const move = (d) => {
+    if (!list.length) return;
+    at = (at + d + list.length) % list.length;
+    ul.querySelectorAll("[data-n]").forEach((l, n) => l.setAttribute("aria-selected", n === at));
+    inp.setAttribute("aria-activedescendant", "q-" + at);
+    ul.children[at].scrollIntoView({ block: "nearest" });
+  };
+  function keys(e) {
+    if (e.key === "Escape") { e.preventDefault(); close(); }
+    else if (e.key === "ArrowDown") { e.preventDefault(); move(1); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); move(-1); }
+    else if (e.key === "Enter" && e.target === inp) { e.preventDefault(); pick(at); }
+    else if (e.key === "Tab") { e.preventDefault(); (document.activeElement === inp ? bg.querySelector(".q-x") : inp).focus(); }
+  }
+  document.addEventListener("keydown", keys, true);
+  bg.addEventListener("click", (e) => { if (e.target === bg || e.target.closest(".q-x")) return close(); const l = e.target.closest("[data-n]"); if (l) pick(Number(l.dataset.n)); });
+  inp.addEventListener("input", draw);
+  draw(); inp.focus();
+  if (!kitchen || !open) return;
+  try {
+    await loadStock();
+    const r = await sb.from("recipes").select("id, name, kind").eq("restaurant_id", state.rid).order("name");
+    data = [
+      ...stock.products.map((p) => ({ t: p.name, s: `En stock : ${fmtQty(p.total)} ${p.unit}`, i: "box", k: "produit " + normTxt(p.supplier), tag: p.status && p.status !== "ok" ? statusTag(p) : "", go: () => goTo("stock", (el) => { const x = prod(p.id); if (x) productDetail(el, x); }) })),
+      ...ord.suppliers.map((s) => ({ t: s.name, s: "Fournisseur", i: "truck", k: "commande commander fournisseur contact", go: () => { ord.tab = "fournisseurs"; goTo("commandes", (el) => { const x = supplierOf(s.id); if (x) supplierDetail(el, x); }); } })),
+      ...(r.data || []).map((x) => ({ t: x.name, s: x.kind === "sous" ? "Sous-recette" : "Fiche technique", i: "book", k: "plat recette cout prix", go: () => goTo("fiches", (el) => openRecipe(el, x.id)) }))
+    ];
+    if (bg.isConnected && inp.value.trim()) draw();
+  } catch { /* les pages et les actions restent disponibles */ }
+}
+document.addEventListener("keydown", (e) => {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k" && me()) { e.preventDefault(); openSearch(); }
+  else if (e.key === "/" && !e.ctrlKey && !e.metaKey && me() && !e.target.closest?.("input, textarea, select, [contenteditable]")) { e.preventDefault(); openSearch(); }
+});
+
+/* Le passe : ce qu'il y a à traiter, en tickets */
+function homeTickets(d) {
+  const role = myRole(), isP = role === "patron", kitchen = role !== "salle", t = [];
+  const names = (l) => l.slice(0, 2).map((p) => p.name).join(", ") + (l.length > 2 ? ` et ${l.length - 2} autre${l.length > 3 ? "s" : ""}` : "");
+  const add = (href, when, title, text, attr = "") => t.push(`<li><a class="ticket" href="${href}" ${attr}><span class="t-when">${esc(when)}</span><b>${esc(title)}</b><span class="t-txt">${esc(text)}</span></a></li>`);
+  if (kitchen && !home.errKitchen) {
+    const { soon, low } = stockAlerts();
+    const due = [...new Set(toBuy().map((p) => p.supplier_id).filter(Boolean))].map(supplierOf).filter(Boolean).map((s) => ({ s, nd: nextDelivery(s) })).filter((x) => x.nd?.hasCutoff && x.nd.deadline - new Date() < 36 * 3600000).sort((a, b) => a.nd.deadline - b.nd.deadline);
+    if (soon.length) add("#stock", "Dates limites", `${soon.length} à utiliser vite`, names(soon), 'data-tk="soon"');
+    due.slice(0, 2).forEach((x) => add("#commandes", `Avant ${relDay(x.nd.deadline)} ${fmtTime(x.nd.deadline)}`, `Commander chez ${x.s.name}`, `Livraison ${relDay(x.nd.date)}`, 'data-tk="buy"'));
+    if (low.length && !due.length) add("#commandes", "Stock", `${low.length} à racheter`, names(low), 'data-tk="buy"');
+    const sent = ord.orders.filter((o) => o.status === "envoyee"), drafts = ord.orders.filter((o) => o.status === "brouillon");
+    if (drafts.length) add("#commandes", "Brouillon", `${drafts.length} commande${drafts.length > 1 ? "s" : ""} à envoyer`, drafts.map((o) => o.supplier_name).filter(Boolean).slice(0, 2).join(", ") || "Prête à partir", 'data-tk="orders"');
+    if (sent.length) add("#commandes", "Livraison", `${sent.length} à recevoir`, sent.map((o) => o.supplier_name).filter(Boolean).slice(0, 2).join(", ") || "En route", 'data-tk="orders"');
+  }
+  if (isP && d) {
+    const lv = d.leaves.filter((l) => l.status === "attente"), sw = d.swaps.length;
+    if (lv.length) add("#planning", "Équipe", `${lv.length} congé${lv.length > 1 ? "s" : ""} à valider`, [...new Set(lv.map((l) => plName(l.user_id)))].slice(0, 2).join(", "), 'data-tk="req"');
+    if (sw) add("#planning", "Équipe", `${sw} échange${sw > 1 ? "s" : ""} à valider`, "Entre deux membres de l'équipe", 'data-tk="req"');
+  }
+  return t.length ? `<div class="rail"><ul class="tickets">${t.join("")}</ul></div>` : kitchen && !home.errKitchen ? `<p class="hello-ok">${svg("check")}Le passe est vide, tout est en ordre.</p>` : "";
 }
 
 /* ---------- Accueil ---------- */
@@ -328,7 +441,7 @@ async function renderHome(el) {
   const hi = hour < 5 || hour >= 18 ? "Bonsoir" : "Bonjour";
   const today = new Date().toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" });
   el.innerHTML = `
-    <section class="hello"><p>${esc(today.charAt(0).toUpperCase() + today.slice(1))}</p><h1>${hi} ${esc(m.display_name)}</h1><p>${esc(resto()?.name)}${resto()?.city ? " · " + esc(resto().city) : ""}</p></section>
+    <section class="hello"><div class="hello-t"><h1>${hi} ${esc(m.display_name)}</h1><p>${esc(today.charAt(0).toUpperCase() + today.slice(1))}</p></div><div id="h-rail"></div></section>
     <div id="h-body"><p class="hint">Chargement…</p></div>`;
   const keep = pl.week;
   pl.week = mondayOf(new Date());
@@ -472,14 +585,20 @@ function drawHome(el) {
   if (role === "cuisine") grid.push(`<div class="card stack"><h3>Commandes</h3><div id="h-orders" class="hint"></div><a class="btn ghost" href="#commandes">Ouvrir les commandes</a></div>`);
 
   /* Patron : les chiffres */
-  if (isP) grid.push(`<div class="card stack"><h3>Les chiffres</h3>${homeStats(d)}</div>`);
-
-  if (isP) {
-    const steps = ["La base : comptes, restaurant, équipe", "Le stock et les dates de péremption", "Fournisseurs et commandes", "Fiches techniques et coûts", "Planning de l'équipe", "Accueil du patron complet", "L'IA : factures et plat du jour", "Lancement"];
-    grid.push(`<div class="card stack"><h3>Kuizo se construit</h3><ul class="steps">${steps.map((s, i) => `<li class="${i <= 6 ? "done" : i === 7 ? "now" : ""}"><span class="dot">${i <= 6 ? svg("check").replace("<svg", '<svg width="14" height="14" stroke="currentColor" fill="none" stroke-width="3"') : i + 1}</span><span>${s}</span></li>`).join("")}</ul></div>`);
-  }
+  if (isP) cards.push(`<div class="h-figs">${homeStats(d)}</div>`);
 
   body.innerHTML = cards.join("") + `<div class="grid2">${grid.join("")}</div>`;
+  const rail = el.querySelector("#h-rail");
+  if (rail) {
+    rail.innerHTML = homeTickets(d);
+    rail.querySelectorAll("[data-tk]").forEach((a) => a.addEventListener("click", () => {
+      const k = a.dataset.tk;
+      if (k === "soon") { stock.filter = "soon"; stock.zone = "all"; stock.q = ""; }
+      if (k === "buy") ord.tab = "acommander";
+      if (k === "orders") ord.tab = "commandes";
+      if (k === "req") { pl.tab = "demandes"; pl.week = null; }
+    }));
+  }
 
   /* Remplissage stock / commandes */
   if (kitchen && !home.errKitchen) {
@@ -863,7 +982,7 @@ function renderLegal(id) {
       <p>Kuizo n'utilise pas de cookies de publicité ni de mesure d'audience. Il garde seulement ta connexion et tes réglages dans ton navigateur, ce qui est nécessaire pour que l'appli marche.</p>`
   }[id];
   $app.innerHTML = `<div class="legal">
-    <header class="l-nav"><a class="brand" href="#"><div class="logo-mark">${TOQUE}</div><span class="wordmark">kuizo</span></a><div class="l-nav-btns"><a class="btn ghost small" href="${state.session ? "#accueil" : "#"}">Retour</a></div></header>
+    <header class="legal-nav"><a class="brand" href="#"><div class="logo-mark">${TOQUE}</div><span class="wordmark">kuizo</span></a><div><a class="btn ghost small" href="${state.session ? "#accueil" : "#"}">Retour</a></div></header>
     <article class="legal-in"><h1>${LEGAL_PAGES[id]}</h1>${body}
       <p class="hint" style="margin-top:28px">${Object.entries(LEGAL_PAGES).filter(([k]) => k !== id).map(([k, t]) => `<a href="#${k}">${t}</a>`).join(" · ")}</p></article>
   </div>`;
@@ -1646,6 +1765,296 @@ async function invPdf(v, rows) {
   </body></html>`;
   w.document.open(); w.document.write(html); w.document.close();
   setTimeout(() => { try { w.focus(); w.print(); } catch {} }, 400);
+}
+
+/* ---------- Exports : paie et compta ---------- */
+const xp = { month: null, d: null };
+const MOIS_CAP = (d) => { const s = MONTHS[d.getMonth()] + " " + d.getFullYear(); return s.charAt(0).toUpperCase() + s.slice(1); };
+const hm = (h) => { const t = Math.round(h * 60), H = Math.floor(t / 60), M = t % 60; return M ? `${H}h${String(M).padStart(2, "0")}` : `${H}h`; };
+const h2 = (h) => Math.round(h * 100) / 100;
+const NIGHT_FROM = 21, NIGHT_TO = 6;
+
+/* Découpe une période de travail jour par jour : heures, heures de nuit (21 h à 6 h), heures du dimanche */
+function splitWork(a, b) {
+  const out = [];
+  let cur = new Date(a);
+  while (cur < b) {
+    const d0 = new Date(cur.getFullYear(), cur.getMonth(), cur.getDate());
+    const d1 = addDays(d0, 1);
+    const end = b < d1 ? b : d1;
+    const ov = (x, y) => Math.max(0, (Math.min(end, y) - Math.max(cur, x)) / 3600000);
+    const h = (end - cur) / 3600000;
+    const night = ov(d0, new Date(d0.getFullYear(), d0.getMonth(), d0.getDate(), NIGHT_TO)) + ov(new Date(d0.getFullYear(), d0.getMonth(), d0.getDate(), NIGHT_FROM), d1);
+    out.push({ day: ymd(d0), h, night, sun: d0.getDay() === 0 ? h : 0 });
+    cur = end;
+  }
+  return out;
+}
+const shiftSpan = (s) => {
+  const [y, m, d] = s.day.split("-").map(Number), [a, b] = s.start_time.split(":").map(Number), [c, e] = s.end_time.split(":").map(Number);
+  const st = new Date(y, m - 1, d, a, b); let en = new Date(y, m - 1, d, c, e);
+  if (en <= st) en = addDays(en, 1);
+  return [st, en];
+};
+
+async function loadExports() {
+  const m0 = xp.month, m1 = new Date(m0.getFullYear(), m0.getMonth() + 1, 1);
+  const w0 = mondayOf(m0);
+  const lastSun = addDays(mondayOf(addDays(m1, -1)), 6);
+  const res = await Promise.all([
+    sb.from("members").select("user_id, role, display_name, job_title").eq("restaurant_id", state.rid).order("created_at"),
+    sb.from("member_contracts").select("*").eq("restaurant_id", state.rid),
+    sb.from("shifts").select("*").eq("restaurant_id", state.rid).gte("day", ymd(w0)).lte("day", ymd(lastSun)),
+    sb.from("time_entries").select("*").eq("restaurant_id", state.rid).gte("clock_in", addDays(w0, -1).toISOString()).lt("clock_in", addDays(lastSun, 1).toISOString()).order("clock_in").limit(5000),
+    sb.from("leave_requests").select("*").eq("restaurant_id", state.rid).eq("status", "acceptee").lte("start_date", ymd(addDays(m1, -1))).gte("end_date", ymd(m0)),
+    sb.from("orders").select("id, supplier_name, total, note, received_at").eq("restaurant_id", state.rid).eq("status", "recue").gte("received_at", m0.toISOString()).lt("received_at", m1.toISOString()).order("received_at"),
+    sb.from("movements").select("qty_delta, created_at, user_id, products(name, unit, price)").eq("restaurant_id", state.rid).eq("kind", "perte").gte("created_at", m0.toISOString()).lt("created_at", m1.toISOString()).order("created_at"),
+    sb.from("inventories").select("*").eq("restaurant_id", state.rid).eq("status", "validee").gte("started_at", m0.toISOString()).lt("started_at", m1.toISOString()).order("started_at", { ascending: false }).limit(1)
+  ]);
+  for (const r of res) if (r.error) throw r.error;
+  const [members, contracts, shifts, entries, leaves, orders, losses, invs] = res.map((r) => r.data);
+  xp.d = { members, contracts, shifts, entries, leaves, orders, losses, inv: invs[0] || null, m0, m1, w0, lastSun };
+  inv.names = Object.fromEntries(members.map((x) => [x.user_id, x.display_name]));
+  xp.pay = computePay();
+}
+
+/* Les heures de chacun : pointées, sinon le planning (marqué) */
+function computePay() {
+  const { members, contracts, shifts, entries, leaves, m0, m1, w0, lastSun } = xp.d;
+  const now = new Date(), inMonth = (day) => day >= ymd(m0) && day < ymd(m1);
+  const people = [];
+  const uids = [...new Set([...members.map((m) => m.user_id), ...shifts.map((s) => s.user_id), ...entries.map((e) => e.user_id)])];
+  for (const uid of uids) {
+    const mm = members.find((m) => m.user_id === uid);
+    const contract = Number(contracts.find((c) => c.user_id === uid)?.weekly_hours) || null;
+    const my = entries.filter((e) => e.user_id === uid), mys = shifts.filter((s) => s.user_id === uid);
+    const rows = [], flags = [];
+    const pointedDays = new Set(my.map((e) => ymd(new Date(e.clock_in))));
+    for (const e of my) {
+      const a = new Date(e.clock_in);
+      let b = e.clock_out ? new Date(e.clock_out) : null, src = "pointé";
+      if (!b) {
+        const s = mys.find((x) => x.day === ymd(a));
+        if (now - a < 16 * 3600000) { b = now; src = "en cours"; }
+        else if (s) { b = shiftSpan(s)[1]; src = "départ du planning"; flags.push({ day: ymd(a), text: "Départ pas pointé : fin du planning prise" }); }
+        else { flags.push({ day: ymd(a), text: "Départ pas pointé : pas compté" }); continue; }
+      }
+      rows.push({ start: a, end: b, src });
+    }
+    for (const s of mys) {
+      if (pointedDays.has(s.day)) continue;
+      const [a, b] = shiftSpan(s);
+      if (b > now) continue;
+      rows.push({ start: a, end: b, src: "planning" });
+      if (inMonth(s.day)) flags.push({ day: s.day, text: `Pas pointé : heures du planning (${hLabel(s.start_time)}–${hLabel(s.end_time)})` });
+    }
+    rows.sort((x, y) => x.start - y.start);
+    const days = {};
+    for (const r of rows) for (const p of splitWork(r.start, r.end)) {
+      const d = days[p.day] || (days[p.day] = { h: 0, night: 0, sun: 0, src: new Set() });
+      d.h += p.h; d.night += p.night; d.sun += p.sun; d.src.add(r.src);
+    }
+    /* Semaines rattachées au mois où elles se terminent (dimanche) */
+    const weeks = [];
+    for (let w = w0; w <= lastSun; w = addDays(w, 7)) {
+      const sun = addDays(w, 6);
+      if (!inMonth(ymd(sun))) continue;
+      let h = 0; for (let i = 0; i < 7; i++) h += days[ymd(addDays(w, i))]?.h || 0;
+      const hs10 = Math.max(0, Math.min(h, 39) - 35), hs20 = Math.max(0, Math.min(h, 43) - 39), hs50 = Math.max(0, h - 43);
+      const comp = contract && contract < 35 ? Math.max(0, Math.min(h, 35) - contract) : 0;
+      if (h > 0) weeks.push({ from: w, to: sun, h, hs10, hs20, hs50, comp });
+    }
+    const md = Object.entries(days).filter(([k]) => inMonth(k));
+    const sum = (f) => md.reduce((t, [, d]) => t + d[f], 0);
+    const lv = leaves.filter((l) => l.user_id === uid).map((l) => {
+      const a = l.start_date < ymd(m0) ? ymd(m0) : l.start_date, b = l.end_date >= ymd(m1) ? ymd(addDays(m1, -1)) : l.end_date;
+      return { from: a, to: b, days: Math.round((parseYmd(b) - parseYmd(a)) / 864e5) + 1, reason: l.reason || "" };
+    });
+    const total = sum("h");
+    if (!total && !lv.length && !weeks.some((w) => w.h)) continue;
+    people.push({
+      uid, name: mm?.display_name || "Ancien membre", poste: mm ? posteOf(mm) : "", contract,
+      total, night: sum("night"), sun: sum("sun"),
+      hs10: weeks.reduce((t, w) => t + w.hs10, 0), hs20: weeks.reduce((t, w) => t + w.hs20, 0), hs50: weeks.reduce((t, w) => t + w.hs50, 0), comp: weeks.reduce((t, w) => t + w.comp, 0),
+      leaveDays: lv.reduce((t, l) => t + l.days, 0), leaves: lv, weeks,
+      days: md.sort(([a], [b]) => a.localeCompare(b)).map(([k, d]) => ({ day: k, h: d.h, night: d.night, sun: d.sun, src: [...d.src].join(", ") })),
+      flags: flags.filter((f) => inMonth(f.day)).sort((a, b) => a.day.localeCompare(b.day))
+    });
+  }
+  return people.sort((a, b) => a.name.localeCompare(b.name, "fr"));
+}
+
+function computeCompta() {
+  const { orders, losses } = xp.d;
+  const ref = (o) => { const m = /Facture\s+([^\s(]+)/.exec(o.note || ""); return m ? m[1] : ""; };
+  const ords = orders.map((o) => ({ date: new Date(o.received_at), supplier: o.supplier_name || "Sans nom", ref: ref(o), total: Number(o.total || 0) }));
+  const bySup = {};
+  for (const o of ords) { const s = bySup[o.supplier] || (bySup[o.supplier] = { supplier: o.supplier, n: 0, total: 0 }); s.n++; s.total += o.total; }
+  const sups = Object.values(bySup).sort((a, b) => b.total - a.total);
+  const loss = losses.map((l) => { const q = -Number(l.qty_delta), p = l.products?.price == null ? null : Number(l.products.price); return { date: new Date(l.created_at), name: l.products?.name || "Produit supprimé", unit: l.products?.unit || "", qty: q, price: p, value: p == null ? 0 : q * p, who: inv.names[l.user_id] || "" }; });
+  return { ords, sups, spent: ords.reduce((t, o) => t + o.total, 0), loss, lossValue: loss.reduce((t, l) => t + l.value, 0) };
+}
+
+async function renderExports(el) {
+  if (!xp.month) { const n = new Date(); xp.month = new Date(n.getFullYear(), n.getMonth() - (n.getDate() < 8 ? 1 : 0), 1); }
+  el.innerHTML = `<div class="page-head"><div><h1>Exports</h1><p>Chargement…</p></div></div>`;
+  try { await loadExports(); } catch (e) { el.innerHTML += `<p class="error">${esc(frError(e))}</p>`; return; }
+  drawExports(el);
+}
+
+function drawExports(el) {
+  const P = xp.pay, C = computeCompta(), d = xp.d;
+  const nFlags = P.reduce((t, p) => t + p.flags.length, 0);
+  const cur = new Date(), isCur = xp.month.getFullYear() === cur.getFullYear() && xp.month.getMonth() === cur.getMonth();
+  el.innerHTML = `<div class="page-head"><div><h1>Exports</h1><p>Les heures pour la paie et les chiffres pour le comptable, à télécharger.</p></div></div>
+    <div class="xp-month"><button class="btn ghost small" id="xp-prev" aria-label="Mois d'avant">‹</button><strong>${esc(MOIS_CAP(xp.month))}</strong><button class="btn ghost small" id="xp-next" aria-label="Mois d'après" ${isCur ? "disabled" : ""}>›</button>${isCur ? `<span class="tag warn">Mois pas fini</span>` : ""}</div>
+
+    <section class="card stack xp-card">
+      <div class="xp-head"><div><h2>Paie</h2><p class="hint">Heures du mois, heures sup (convention HCR), nuit (21 h à 6 h), dimanches et congés.</p></div>
+        <div class="btns"><button class="btn ghost small" data-x="pay-pdf">PDF</button><button class="btn primary small" data-x="pay-xls">Excel</button></div></div>
+      ${nFlags ? `<div class="xp-flag"><strong>${nFlags} oubli${nFlags > 1 ? "s" : ""} de pointage</strong><span>Kuizo a pris les heures du planning. Vérifie-les avant d'envoyer.</span><button class="linkbtn" id="xp-flags">Voir</button></div>` : ""}
+      ${P.length ? `<div class="xp-scroll"><table class="xp-t"><thead><tr><th>Personne</th><th>Contrat</th><th>Travaillé</th><th>Sup +10 %</th><th>Sup +20 %</th><th>Sup +50 %</th><th>Compl.</th><th>Nuit</th><th>Dimanche</th><th>Congés</th></tr></thead><tbody>
+        ${P.map((p) => `<tr><td><b>${esc(p.name)}</b><small>${esc(p.poste)}${p.flags.length ? ` · <span class="neg">${p.flags.length} oubli${p.flags.length > 1 ? "s" : ""}</span>` : ""}</small></td><td>${p.contract ? esc(fmtQty(p.contract)) + " h" : "—"}</td><td><b>${esc(hm(p.total))}</b></td><td>${p.hs10 ? esc(hm(p.hs10)) : "—"}</td><td>${p.hs20 ? esc(hm(p.hs20)) : "—"}</td><td>${p.hs50 ? esc(hm(p.hs50)) : "—"}</td><td>${p.comp ? esc(hm(p.comp)) : "—"}</td><td>${p.night ? esc(hm(p.night)) : "—"}</td><td>${p.sun ? esc(hm(p.sun)) : "—"}</td><td>${p.leaveDays ? p.leaveDays + " j" : "—"}</td></tr>`).join("")}
+      </tbody></table></div>` : `<div class="empty"><strong>Personne n'a travaillé ce mois-ci</strong><span>Les heures viennent du pointage et du planning.</span></div>`}
+      <p class="hint" style="margin:0">Les heures sup sont comptées par semaine, et chaque semaine compte dans le mois où elle se termine. « Compl. » = heures complémentaires des temps partiels.</p>
+    </section>
+
+    <section class="card stack xp-card">
+      <div class="xp-head"><div><h2>Compta</h2><p class="hint">Dépenses par fournisseur, commandes reçues, pertes et inventaire du mois. Montants hors taxes.</p></div>
+        <div class="btns"><button class="btn ghost small" data-x="cpt-pdf">PDF</button><button class="btn primary small" data-x="cpt-xls">Excel</button></div></div>
+      <div class="h-stats ir-stats">
+        <div class="h-stat"><small>Dépenses</small><strong>${esc(fmtEur(C.spent))}</strong><span>${C.ords.length} commande${C.ords.length > 1 ? "s" : ""} reçue${C.ords.length > 1 ? "s" : ""}</span></div>
+        <div class="h-stat"><small>Fournisseurs</small><strong>${C.sups.length}</strong><span>${C.sups[0] ? "Le plus gros : " + esc(C.sups[0].supplier) : "Aucun"}</span></div>
+        <div class="h-stat"><small>Pertes</small><strong><span class="${C.lossValue > 0 ? "neg" : ""}">${esc(fmtEur(C.lossValue))}</span></strong><span>${C.loss.length} produit${C.loss.length > 1 ? "s" : ""} jeté${C.loss.length > 1 ? "s" : ""}</span></div>
+        <div class="h-stat"><small>Inventaire</small><strong>${d.inv ? esc(fmtEur(d.inv.value_counted)) : "—"}</strong><span>${d.inv ? "Validé le " + esc(new Date(d.inv.closed_at).toLocaleDateString("fr-FR", { day: "numeric", month: "long" })) : "Pas fait ce mois-ci"}</span></div>
+      </div>
+      ${C.sups.length ? `<ul class="s-list iv-hist">${C.sups.map((s) => `<li><span><strong>${esc(s.supplier)}</strong><small>${s.n} commande${s.n > 1 ? "s" : ""}</small></span><span class="iv-val"><b>${esc(fmtEur(s.total))}</b></span></li>`).join("")}</ul>` : ""}
+      ${d.inv ? `<button class="btn ghost small" id="xp-inv" style="justify-self:start">PDF de l'inventaire</button>` : ""}
+    </section>`;
+
+  const go = (n) => { xp.month = new Date(xp.month.getFullYear(), xp.month.getMonth() + n, 1); renderExports(el); };
+  el.querySelector("#xp-prev").addEventListener("click", () => go(-1));
+  el.querySelector("#xp-next").addEventListener("click", () => go(1));
+  el.querySelector("#xp-flags")?.addEventListener("click", () => sheet(`<h2>Oublis de pointage</h2><p class="hint" style="margin:0">Pour corriger, va dans le planning, onglet pointage.</p>
+    <ul class="xp-fl">${P.filter((p) => p.flags.length).map((p) => p.flags.map((f) => `<li><b>${esc(p.name)}</b> · ${esc(parseYmd(f.day).toLocaleDateString("fr-FR", { weekday: "short", day: "numeric", month: "short" }))}<small>${esc(f.text)}</small></li>`).join("")).join("")}</ul>`, () => {}));
+  el.querySelector("#xp-inv")?.addEventListener("click", () => invPdf(d.inv));
+  el.querySelectorAll("[data-x]").forEach((b) => b.addEventListener("click", async () => {
+    const x = b.dataset.x;
+    if (x === "pay-pdf") return payPdf();
+    if (x === "cpt-pdf") return comptaPdf(C);
+    b.disabled = true;
+    try { if (x === "pay-xls") await payXls(); else await comptaXls(C); }
+    catch (e) { toast("L'export Excel n'a pas marché. Vérifie ta connexion et réessaie."); }
+    b.disabled = false;
+  }));
+}
+
+/* ----- Fichiers ----- */
+let xlsxLoading = null;
+function loadXlsx() {
+  if (window.XLSX) return Promise.resolve(window.XLSX);
+  return xlsxLoading || (xlsxLoading = new Promise((ok, ko) => {
+    const s = document.createElement("script");
+    s.src = "https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js";
+    s.onload = () => ok(window.XLSX); s.onerror = () => { xlsxLoading = null; ko(new Error("xlsx")); };
+    document.head.appendChild(s);
+  }));
+}
+const fileName = (what) => `Kuizo ${what} ${MONTHS[xp.month.getMonth()]} ${xp.month.getFullYear()} ${(resto()?.name || "").replace(/[^\p{L}\p{N} _-]/gu, "").trim()}`.trim();
+async function writeXls(sheets, name) {
+  const X = await loadXlsx();
+  const wb = X.utils.book_new();
+  for (const [title, rows, widths] of sheets) {
+    const ws = X.utils.aoa_to_sheet(rows);
+    if (widths) ws["!cols"] = widths.map((w) => ({ wch: w }));
+    X.utils.book_append_sheet(wb, ws, title);
+  }
+  X.writeFile(wb, name + ".xlsx");
+}
+const dFr = (d) => (d instanceof Date ? d : parseYmd(d)).toLocaleDateString("fr-FR");
+
+async function payXls() {
+  const P = xp.pay;
+  await writeXls([
+    ["Récap", [["Personne", "Poste", "Contrat (h/sem)", "Heures travaillées", "Heures sup +10 %", "Heures sup +20 %", "Heures sup +50 %", "Heures complémentaires", "Heures de nuit (21h-6h)", "Heures du dimanche", "Jours de congé", "Oublis de pointage"],
+      ...P.map((p) => [p.name, p.poste, p.contract || "", h2(p.total), h2(p.hs10), h2(p.hs20), h2(p.hs50), h2(p.comp), h2(p.night), h2(p.sun), p.leaveDays, p.flags.length])], [18, 16, 14, 16, 15, 15, 15, 20, 20, 17, 14, 17]],
+    ["Détail par jour", [["Personne", "Date", "Heures", "Dont nuit", "Dont dimanche", "Source"],
+      ...P.flatMap((p) => p.days.map((x) => [p.name, dFr(x.day), h2(x.h), h2(x.night), h2(x.sun), x.src]))], [18, 12, 10, 10, 13, 22]],
+    ["Semaines", [["Personne", "Du", "Au", "Heures", "Sup +10 %", "Sup +20 %", "Sup +50 %", "Complémentaires"],
+      ...P.flatMap((p) => p.weeks.map((w) => [p.name, dFr(w.from), dFr(w.to), h2(w.h), h2(w.hs10), h2(w.hs20), h2(w.hs50), h2(w.comp)]))], [18, 12, 12, 10, 11, 11, 11, 16]],
+    ["Congés", [["Personne", "Du", "Au", "Jours", "Motif"], ...P.flatMap((p) => p.leaves.map((l) => [p.name, dFr(l.from), dFr(l.to), l.days, l.reason]))], [18, 12, 12, 8, 30]],
+    ["Oublis", [["Personne", "Date", "Ce que Kuizo a fait"], ...P.flatMap((p) => p.flags.map((f) => [p.name, dFr(f.day), f.text]))], [18, 12, 50]]
+  ], fileName("paie"));
+}
+
+async function comptaXls(C) {
+  const sheets = [
+    ["Fournisseurs", [["Fournisseur", "Commandes", "Total HT (€)"], ...C.sups.map((s) => [s.supplier, s.n, h2(s.total)]), ["Total", C.ords.length, h2(C.spent)]], [28, 12, 14]],
+    ["Commandes reçues", [["Date", "Fournisseur", "Référence facture", "Total HT (€)"], ...C.ords.map((o) => [dFr(o.date), o.supplier, o.ref, h2(o.total)])], [12, 28, 18, 14]],
+    ["Pertes", [["Date", "Produit", "Quantité", "Unité", "Prix unitaire (€)", "Valeur (€)", "Par"], ...C.loss.map((l) => [dFr(l.date), l.name, l.qty, l.unit, l.price ?? "", h2(l.value), l.who]), ["Total", "", "", "", "", h2(C.lossValue), ""]], [12, 28, 10, 10, 16, 12, 14]]
+  ];
+  if (xp.d.inv) {
+    const rows = await invRows(xp.d.inv.id);
+    sheets.push(["Inventaire", [["Zone", "Produit", "Quantité", "Unité", "Prix unitaire (€)", "Valeur (€)", "Compté"],
+      ...rows.map((r) => { const q = r.counted ?? r.expected; return [r.zone_name, r.name, q, r.unit, r.price ?? "", h2(q * (r.price || 0)), r.counted == null ? "non" : "oui"]; })], [16, 28, 10, 10, 16, 12, 8]]);
+  }
+  await writeXls(sheets, fileName("compta"));
+}
+
+function printDoc(title, body) {
+  const w = window.open("", "_blank");
+  if (!w) return toast("Autorise les fenêtres pour ce site, puis réessaie");
+  const r0 = resto();
+  w.document.open();
+  w.document.write(`<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8"><title>${esc(title)} · ${esc(r0?.name || "")}</title><style>
+    body{font-family:Helvetica,Arial,sans-serif;color:#1d2a24;margin:32px;font-size:12px}
+    h1{font-size:20px;margin:0 0 4px}h2{font-size:14px;margin:22px 0 6px;color:#0f3d2e}p{margin:0 0 4px}
+    table{width:100%;border-collapse:collapse}th,td{padding:5px 6px;border-bottom:1px solid #dde3df;text-align:left;vertical-align:top}
+    th{font-size:10px;text-transform:uppercase;color:#5b6b63}td.n,th.n{text-align:right;white-space:nowrap}
+    .tot td{font-weight:bold;border-top:2px solid #1d2a24}.box{display:flex;gap:24px;margin:16px 0;padding:12px;border:1px solid #dde3df;border-radius:8px}
+    .box b{display:block;font-size:16px}.muted{color:#5b6b63}.neg{color:#b42318}.brk{page-break-inside:avoid}
+    @media print{body{margin:12mm}button{display:none}}
+  </style></head><body>
+    <button onclick="print()" style="float:right;padding:8px 14px;font-size:14px">Imprimer / Enregistrer en PDF</button>
+    <h1>${esc(title)}</h1><p><b>${esc(r0?.name || "")}</b>${r0?.city ? " · " + esc(r0.city) : ""}</p>
+    <p class="muted">Fait le ${esc(new Date().toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric" }))} avec Kuizo</p>
+    ${body}</body></html>`);
+  w.document.close();
+  setTimeout(() => { try { w.focus(); w.print(); } catch {} }, 400);
+}
+
+function payPdf() {
+  const P = xp.pay, dash = (v) => v ? esc(hm(v)) : "—";
+  printDoc(`Heures pour la paie · ${MOIS_CAP(xp.month)}`, `
+    <h2>Récapitulatif</h2>
+    <table><thead><tr><th>Personne</th><th class="n">Contrat</th><th class="n">Travaillé</th><th class="n">Sup +10 %</th><th class="n">Sup +20 %</th><th class="n">Sup +50 %</th><th class="n">Compl.</th><th class="n">Nuit</th><th class="n">Dimanche</th><th class="n">Congés</th></tr></thead><tbody>
+    ${P.map((p) => `<tr><td><b>${esc(p.name)}</b><br><span class="muted">${esc(p.poste)}</span></td><td class="n">${p.contract ? esc(fmtQty(p.contract)) + " h" : "—"}</td><td class="n"><b>${esc(hm(p.total))}</b></td><td class="n">${dash(p.hs10)}</td><td class="n">${dash(p.hs20)}</td><td class="n">${dash(p.hs50)}</td><td class="n">${dash(p.comp)}</td><td class="n">${dash(p.night)}</td><td class="n">${dash(p.sun)}</td><td class="n">${p.leaveDays ? p.leaveDays + " j" : "—"}</td></tr>`).join("")}
+    </tbody></table>
+    <p class="muted" style="margin-top:8px">Heures sup selon la convention HCR, calculées par semaine (semaine rattachée au mois où elle se termine). Nuit : de 21 h à 6 h. « Compl. » : heures complémentaires des temps partiels.</p>
+    ${P.map((p) => `<div class="brk"><h2>${esc(p.name)}</h2>
+      <table><thead><tr><th>Semaine</th><th class="n">Heures</th><th class="n">Sup +10 %</th><th class="n">Sup +20 %</th><th class="n">Sup +50 %</th><th class="n">Compl.</th></tr></thead><tbody>
+      ${p.weeks.map((w) => `<tr><td>Du ${esc(dFr(w.from))} au ${esc(dFr(w.to))}</td><td class="n">${esc(hm(w.h))}</td><td class="n">${dash(w.hs10)}</td><td class="n">${dash(w.hs20)}</td><td class="n">${dash(w.hs50)}</td><td class="n">${dash(w.comp)}</td></tr>`).join("")}
+      </tbody></table>
+      ${p.leaves.length ? `<p style="margin-top:6px"><b>Congés :</b> ${p.leaves.map((l) => `du ${esc(dFr(l.from))} au ${esc(dFr(l.to))} (${l.days} j)`).join(", ")}</p>` : ""}
+      ${p.flags.length ? `<p class="neg" style="margin-top:6px"><b>À vérifier :</b> ${p.flags.map((f) => `${esc(dFr(f.day))} : ${esc(f.text)}`).join(" · ")}</p>` : ""}</div>`).join("")}`);
+}
+
+function comptaPdf(C) {
+  const d = xp.d;
+  printDoc(`Compta · ${MOIS_CAP(xp.month)}`, `
+    <div class="box"><div><span class="muted">Dépenses HT</span><b>${esc(fmtEur(C.spent))}</b></div><div><span class="muted">Commandes reçues</span><b>${C.ords.length}</b></div><div><span class="muted">Pertes</span><b class="neg">${esc(fmtEur(C.lossValue))}</b></div>${d.inv ? `<div><span class="muted">Stock à l'inventaire</span><b>${esc(fmtEur(d.inv.value_counted))}</b></div>` : ""}</div>
+    <h2>Dépenses par fournisseur</h2>
+    <table><thead><tr><th>Fournisseur</th><th class="n">Commandes</th><th class="n">Total HT</th></tr></thead><tbody>
+    ${C.sups.map((s) => `<tr><td>${esc(s.supplier)}</td><td class="n">${s.n}</td><td class="n">${esc(fmtEur(s.total))}</td></tr>`).join("")}
+    <tr class="tot"><td>Total</td><td class="n">${C.ords.length}</td><td class="n">${esc(fmtEur(C.spent))}</td></tr></tbody></table>
+    <h2>Commandes reçues</h2>
+    ${C.ords.length ? `<table><thead><tr><th>Date</th><th>Fournisseur</th><th>Référence</th><th class="n">Total HT</th></tr></thead><tbody>
+    ${C.ords.map((o) => `<tr><td>${esc(dFr(o.date))}</td><td>${esc(o.supplier)}</td><td>${esc(o.ref || "—")}</td><td class="n">${esc(fmtEur(o.total))}</td></tr>`).join("")}</tbody></table>` : `<p class="muted">Aucune.</p>`}
+    <h2>Pertes et produits jetés</h2>
+    ${C.loss.length ? `<table><thead><tr><th>Date</th><th>Produit</th><th class="n">Quantité</th><th class="n">Prix unitaire</th><th class="n">Valeur</th></tr></thead><tbody>
+    ${C.loss.map((l) => `<tr><td>${esc(dFr(l.date))}</td><td>${esc(l.name)}</td><td class="n">${esc(fmtQty(l.qty))} ${esc(l.unit)}</td><td class="n">${l.price != null ? esc(fmtEur(l.price)) : "—"}</td><td class="n">${esc(fmtEur(l.value))}</td></tr>`).join("")}
+    <tr class="tot"><td colspan="4">Total des pertes</td><td class="n">${esc(fmtEur(C.lossValue))}</td></tr></tbody></table>` : `<p class="muted">Rien n'a été jeté.</p>`}
+    ${d.inv ? `<h2>Inventaire</h2><p>Validé le ${esc(dFr(new Date(d.inv.closed_at)))} : stock de <b>${esc(fmtEur(d.inv.value_counted))}</b>, écart de ${esc(fmtEur(Number(d.inv.value_counted) - Number(d.inv.value_expected)))}. Le détail est dans le PDF de l'inventaire.</p>` : ""}`);
 }
 
 function zonesForm(el) {
@@ -3095,146 +3504,12 @@ function homeOrders() {
 }
 
 /* ---------- Page de présentation (avant connexion) ---------- */
+const IA_OK = false; /* passe à true quand la clé de l'IA est branchée */
 function renderLanding() {
-  const ck = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l5 5 9-10"/></svg>`;
-  const stock = [["Crème liquide 35 %", "2 L", "Périme demain", "warn"], ["Tomates anciennes", "4 kg", "OK", "ok"], ["Farine T55", "1,5 kg", "Sous le seuil", "bad"], ["Beurre doux", "3 kg", "OK", "ok"], ["Saint-Marcellin", "6 pièces", "Périme dans 2 j", "warn"]];
-  const pains = [
-    ["Des produits jetés", "La crème oubliée au fond de la chambre froide.", "Kuizo te prévient 2 jours avant qu'un produit périme, et te propose un plat pour l'utiliser."],
-    ["La commande oubliée", "Le fournisseur passe demain, personne n'a commandé.", "Kuizo prépare la commande de chaque fournisseur avec ce qu'il manque. Un clic pour l'envoyer."],
-    ["Le planning sur papier", "Photo du planning dans le groupe WhatsApp, changements de dernière minute.", "Chacun voit son planning sur son téléphone, donne un service à un collègue, et pointe en un bouton."]
-  ];
-  const faq = [
-    ["Est-ce que l'essai est vraiment gratuit ?", "Oui. 14 jours avec toutes les fonctions, même l'IA, sans carte bancaire. À la fin, tu choisis une formule ou tu arrêtes : rien n'est prélevé tout seul."],
-    ["Il faut installer quelque chose ?", "Non. Kuizo marche dans le navigateur, sur téléphone, tablette et ordinateur. Tu ouvres le site et c'est parti."],
-    ["Toute mon équipe peut l'utiliser ?", "Oui, le prix est par restaurant, quel que soit le nombre de personnes. Chacun a son compte et ne voit que ce qui le concerne : patron, cuisine ou salle."],
-    ["Et si j'ai plusieurs restaurants ?", "Tu crées un restaurant par établissement et tu passes de l'un à l'autre en un clic. Chaque restaurant a sa formule."],
-    ["Mes données sont en sécurité ?", "Chaque restaurant ne voit que ses propres données, et elles ne sont jamais revendues. Tu peux demander une copie ou la suppression quand tu veux."],
-    ["Je peux arrêter quand je veux ?", "Oui, sans engagement. Tu arrêtes depuis les réglages, et Kuizo reste ouvert jusqu'à la fin de la période déjà payée."]
-  ];
-  const incl = ["Stock et dates de péremption", "Scan des codes-barres", "Commandes aux fournisseurs", "Fiches techniques et coût des plats", "Planning, congés et pointage", "Toute l'équipe, sans supplément"];
-  $app.innerHTML = `<div class="land">
-    <header class="l-nav">
-      <a class="brand" href="#"><div class="logo-mark">${TOQUE}</div><span class="wordmark">kuizo</span></a>
-      <nav><a href="#fonctions">Fonctions</a><a href="#ia">L'IA</a><a href="#tarifs">Tarifs</a><a href="#questions">Questions</a></nav>
-      <div class="l-nav-btns"><a class="btn ghost small" href="#connexion">Se connecter</a><a class="btn primary small" href="#inscription">Essai gratuit</a></div>
-    </header>
-
-    <section class="l-hero">
-      <div class="l-hero-txt">
-        <span class="l-badge">${svg("spark")}Nouveau : l'IA lit tes factures</span>
-        <h1>Toute ta brigade dans une seule appli.</h1>
-        <p>Stock, commandes, coût des plats, planning et pointage. Fini le carnet, les tableurs et le groupe WhatsApp.</p>
-        <div class="btns"><a class="btn primary" href="#inscription">Essayer 14 jours gratuits</a><a class="btn ghost" href="#tarifs">Voir les tarifs</a></div>
-        <ul class="l-trust"><li>${ck}Sans carte bancaire</li><li>${ck}Téléphone, tablette, ordi</li><li>${ck}Toute l'équipe incluse</li></ul>
-      </div>
-      <div class="l-visual" aria-label="Aperçu de Kuizo, avec des données d'exemple">
-        <div class="l-mock">
-          <div class="mock-top"><span></span><span></span><span></span><b>Stock · La Tonnelle</b></div>
-          <div class="mock-body">
-            <div class="mock-alert">${svg("box")}<div><strong>2 produits à utiliser vite</strong><small>Crème liquide, Saint-Marcellin</small></div></div>
-            <ul>${stock.map(([n, q, s, c]) => `<li><span>${n}</span><span class="q">${q}</span><span class="tag ${c}">${s}</span></li>`).join("")}</ul>
-          </div>
-        </div>
-        <div class="l-phone" aria-hidden="true">
-          <div class="ph-notch"></div>
-          <p class="ph-hi">Bonjour Sam</p>
-          <div class="ph-card ph-clock"><div><b>Ton service</b><small>Midi · 10h–15h</small></div><span>J'arrive</span></div>
-          <div class="ph-card"><small class="ph-lbl">Plat du jour · midi</small><b>Velouté de tomates à la crème</b><small class="ph-why">La crème périme demain</small></div>
-          <div class="ph-card"><small class="ph-lbl">Avec toi aujourd'hui</small><div class="ph-team"><i>L</i><i>P</i><i>M</i></div></div>
-        </div>
-        <div class="l-float">${svg("cam")}<div><b>Facture Metro lue</b><small>12 produits ajoutés au stock</small></div></div>
-      </div>
-    </section>
-
-    <section class="l-band alt">
-      <div class="l-in">
-        <h2>Ce que Kuizo change dans ta journée</h2>
-        <div class="l-pains">${pains.map(([t, a, b]) => `<article><h3>${t}</h3><p class="l-before">${a}</p><p class="l-after">${ck}<span>${b}</span></p></article>`).join("")}</div>
-      </div>
-    </section>
-
-    <section class="l-band" id="fonctions">
-      <div class="l-in">
-        <h2>Tout ce qu'il faut, rien de compliqué</h2>
-        <div class="l-row">
-          <div class="l-row-txt"><span class="l-ico">${svg("truck")}</span><h3>Le stock et les commandes</h3><p>Ajoute tes produits à la main ou en scannant le code-barres, avec leur date limite. Quand un produit passe sous son seuil, il arrive dans « À commander ». Kuizo prépare la commande de chaque fournisseur, et tu l'envoies par WhatsApp, SMS ou e-mail.</p></div>
-          <div class="l-card-mock"><p class="cm-h">À commander chez <b>Metro</b> <span class="tag warn">avant demain 14 h</span></p>
-            <ul><li><span>Farine T55</span><b>23,5 kg</b></li><li><span>Crème liquide 35 %</span><b>4 L</b></li><li><span>Beurre doux</span><b>2 kg</b></li></ul>
-            <div class="cm-foot"><span>Total 133,60 €</span><span class="cm-btn">Envoyer par WhatsApp</span></div></div>
-        </div>
-        <div class="l-row rev">
-          <div class="l-row-txt"><span class="l-ico">${svg("book")}</span><h3>Le coût de chaque plat</h3><p>Note les ingrédients de tes plats, même avec des sous-recettes comme une sauce. Kuizo calcule le coût de l'assiette avec tes vrais prix d'achat, ton coût matière, et le prix de vente conseillé. Il te prévient quand une hausse de prix fait passer un plat au-dessus de ton objectif.</p></div>
-          <div class="l-card-mock"><p class="cm-h"><b>Daurade, sauce vierge</b> <span class="tag ok">19,6 %</span></p>
-            <ul><li><span>Filet de daurade · 180 g</span><b>3,24 €</b></li><li><span>Citron · 1 pièce</span><b>0,30 €</b></li><li><span>Sauce vierge · 10 cl</span><b>0,74 €</b></li></ul>
-            <div class="cm-foot"><span>Coût 4,28 €</span><span>Vendu 24,00 €</span></div></div>
-        </div>
-        <div class="l-row">
-          <div class="l-row-txt"><span class="l-ico">${svg("cal")}</span><h3>Le planning et le pointage</h3><p>Fais la semaine en quelques clics avec tes services types, ou copie celle d'avant. Kuizo voit les indispos et les congés, et te prévient si quelqu'un dépasse son contrat. L'équipe pointe depuis son téléphone et peut échanger un service, que tu valides.</p></div>
-          <div class="l-card-mock l-week"><p class="cm-h"><b>Semaine du 14 décembre</b></p>
-            <div class="wk">${["Lun", "Mar", "Mer", "Jeu", "Ven"].map((d) => `<span class="wk-d">${d}</span>`).join("")}
-              ${[["Sam", [1, 1, 1, 1, 1]], ["Léa", [0, 1, 2, 1, 1]], ["Paul", [1, 0, 1, 1, 0]]].map(([n, r]) => `<span class="wk-n">${n}</span>${r.map((v) => `<span class="wk-c ${v === 1 ? "on" : v === 2 ? "off" : ""}">${v === 1 ? "11h–15h" : v === 2 ? "Congé" : ""}</span>`).join("")}`).join("")}</div></div>
-        </div>
-      </div>
-    </section>
-
-    <section class="l-band l-ia" id="ia">
-      <div class="l-in l-row">
-        <div class="l-row-txt"><span class="l-badge">${svg("spark")}Formule Pro</span><h2>L'IA fait la paperasse à ta place</h2>
-          <ul class="l-ticks"><li>${ck}<span><b>Prends ta facture en photo.</b> Kuizo lit les produits, les quantités et les prix, remplit le stock, met les prix à jour et compte la dépense. Tu vérifies, tu valides.</span></li>
-          <li>${ck}<span><b>Le plat du jour avec tes restes.</b> L'IA regarde ce qui va périmer et te propose trois idées de plats. Le chef choisit et l'équipe le voit.</span></li></ul></div>
-        <div class="l-card-mock"><p class="cm-h">${svg("cam")} <b>Facture n° F-2291 · Metro</b></p>
-          <ul><li><span>CREME LIQ 35% 1L x6</span><b>6 L · 4,35 €</b></li><li><span>FARINE T55 SAC 5KG</span><b>5 kg · 0,92 €</b></li><li><span>BEURRE DOUX 1KG</span><b>2 kg · 9,80 €</b></li></ul>
-          <div class="cm-foot"><span class="tag ok">Pareil que sur la facture</span><span class="cm-btn">Ajouter au stock</span></div></div>
-      </div>
-    </section>
-
-    <section class="l-band alt" id="comment">
-      <div class="l-in">
-        <h2>Prêt en cinq minutes</h2>
-        <ol class="l-steps">
-          <li><b>1</b><h3>Crée ton compte</h3><p>Avec ton e-mail, en une minute.</p></li>
-          <li><b>2</b><h3>Crée ton restaurant</h3><p>Tu en deviens le patron.</p></li>
-          <li><b>3</b><h3>Ajoute ton équipe</h3><p>Chacun reçoit son accès et voit ce qui le concerne.</p></li>
-        </ol>
-        <div class="l-roles">
-          <div><span class="role patron">Patron</span><p>Voit et gère tout, avec les chiffres du mois.</p></div>
-          <div><span class="role cuisine">Cuisine</span><p>Stock, commandes, fiches techniques, plat du jour, planning.</p></div>
-          <div><span class="role salle">Salle</span><p>Son planning, ses dispos, ses congés, le pointage.</p></div>
-        </div>
-      </div>
-    </section>
-
-    <section class="l-band" id="tarifs">
-      <div class="l-in">
-        <h2 class="l-center">Un prix simple, pour toute l'équipe</h2>
-        <p class="l-sub l-center">14 jours d'essai gratuit, sans carte bancaire. Ensuite, un prix par restaurant.</p>
-        <div class="plan-cards l-plans">${Object.entries(PLANS).map(([id, p]) => `<div class="plan-card ${id === "pro" ? "best" : ""}">${id === "pro" ? `<span class="l-pop">Le plus choisi</span>` : ""}<h4>${p.name}${id === "pro" ? ` <span class="tag info">avec l'IA</span>` : ""}</h4><p class="plan-price"><strong>${fmtPrix(p.mois)}</strong><span>par mois</span></p><p class="hint" style="margin:0">ou ${fmtPrix(p.an)} par an, 2 mois offerts</p>
-          <ul class="l-ticks small">${(id === "pro" ? ["Tout Essentiel", "Factures lues en photo", "Idées de plat du jour avec l'IA"] : incl).map((x) => `<li>${ck}<span>${x}</span></li>`).join("")}</ul>
-          <a class="btn ${id === "pro" ? "primary" : "ghost"}" href="#inscription">Essayer gratuitement</a></div>`).join("")}</div>
-        <p class="hint l-center">Sans engagement. TVA non applicable, art. 293 B du CGI.</p>
-      </div>
-    </section>
-
-    <section class="l-band alt" id="questions">
-      <div class="l-in l-faq">
-        <h2>Questions fréquentes</h2>
-        ${faq.map(([q, a]) => `<details><summary>${q}</summary><p>${a}</p></details>`).join("")}
-      </div>
-    </section>
-
-    <section class="l-cta">
-      <div class="l-in">
-        <h2>Essaie Kuizo pendant 14 jours.</h2>
-        <p>Gratuit, sans carte bancaire. Crée ton restaurant, ajoute ton équipe, et vois combien de temps tu gagnes.</p>
-        <a class="btn primary" href="#inscription">Créer mon compte</a>
-      </div>
-    </section>
-
-    <footer class="l-foot"><span class="brand"><div class="logo-mark">${TOQUE}</div><span class="wordmark">kuizo</span></span><span>L'appli des équipes de restaurant</span><span class="legal-links">${legalLinks()}</span><a href="#connexion">Se connecter</a></footer>
-    <div class="l-sticky"><a class="btn primary" href="#inscription">Essayer 14 jours gratuits</a></div>
-  </div>`;
   const id = location.hash.slice(1);
-  if (id && document.getElementById(id)) document.getElementById(id).scrollIntoView();
+  if ($app.querySelector(".v")) { if (id) document.getElementById(id)?.scrollIntoView(); else scrollTo(0, 0); return; }
+  window.KUIZO_VITRINE({ root: $app, logo: TOQUE, plans: PLANS, prix: fmtPrix, legal: legalLinks(), ia: IA_OK });
+  if (id) document.getElementById(id)?.scrollIntoView();
 }
 
 /* ---------- Étape : ajouter toute l'équipe ---------- */
