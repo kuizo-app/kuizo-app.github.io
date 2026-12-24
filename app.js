@@ -98,7 +98,56 @@ if (!cfg.supabaseUrl || /COLLE_ICI/.test(cfg.supabaseUrl) || !window.supabase) {
   return;
 }
 
-const sb = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseAnonKey);
+/* ---------- Pages rapides ----------
+   Kuizo garde en mémoire ce qu'il a déjà lu. Une page déjà vue s'affiche tout de suite,
+   puis Kuizo vérifie dans la base et la redessine si quelque chose a changé.
+   Dès qu'on enregistre quelque chose, la mémoire est vidée puis relue. */
+const net = { map: new Map(), wait: new Map(), gen: 0, serve: 0, hits: new Set(), auth: null, warm: null };
+const NET_AGE = 30 * 60000, NET_READS = /\/rpc\/(accept_invitations|is_kuizo_admin|carte_code|carte_publique|list_access_codes|inv_report|inv_zone_lines)\b/;
+const netReply = (e) => new Response(e.text, { status: e.status, headers: e.type ? { "content-type": e.type } : {} });
+async function netRead(key, url, init) {
+  const gen = net.gen, h = new Headers(init.headers);
+  if (net.auth) h.set("Authorization", net.auth);
+  const r = await fetch(url, { ...init, headers: h }), text = await r.text();
+  const e = { url, init: { headers: h }, text, status: r.status, type: r.headers.get("content-type"), at: Date.now() };
+  if (r.ok && gen === net.gen) net.map.set(key, e);
+  return e;
+}
+async function netFetch(input, init = {}) {
+  const url = String(input?.url || input), m = (init.method || "GET").toUpperCase();
+  if (!url.includes("/rest/v1/")) return fetch(input, init);
+  const h = new Headers(init.headers);
+  net.auth = h.get("Authorization") || net.auth;
+  if (m !== "GET") {
+    if (m === "HEAD" || NET_READS.test(url)) return fetch(input, init);
+    netForget();
+    try { return await fetch(input, init); } finally { netForget(); }
+  }
+  const key = url + "|" + h.get("Accept"), old = net.map.get(key);
+  if (net.serve && old && Date.now() - old.at < NET_AGE) { net.hits.add(key); return netReply(old); }
+  let p = net.wait.get(key);
+  if (!p || p.gen !== net.gen) { p = netRead(key, url, { headers: h }); p.gen = net.gen; net.wait.set(key, p); const end = () => { if (net.wait.get(key) === p) net.wait.delete(key); }; p.then(end, end); }
+  return netReply(await p);
+}
+/* Après un enregistrement : on oublie tout, puis on relit pour que la page suivante soit prête */
+function netForget() {
+  net.gen++;
+  net.old = new Map([...(net.old || []), ...net.map]); net.map.clear();
+  clearTimeout(net.timer);
+  net.timer = setTimeout(() => {
+    const list = [...net.old].filter(([k, e]) => !net.map.has(k) && Date.now() - e.at < NET_AGE).slice(-40); net.old = null;
+    list.forEach(([k, e]) => netRead(k, e.url, e.init).catch(() => {}));
+  }, 700);
+}
+function netReset() { clearTimeout(net.timer); net.gen++; net.map.clear(); net.wait.clear(); net.old = null; net.auth = net.warm = null; }
+/* Relit ce qui vient d'être affiché de mémoire ; vrai si la base a changé */
+async function netChanged(keys) {
+  const gen = net.gen;
+  const diff = await Promise.all(keys.map(async (k) => { const e = net.map.get(k); if (!e) return false; try { const n = await netRead(k, e.url, e.init); return n.status < 400 && n.text !== e.text; } catch { return false; } }));
+  return gen === net.gen && diff.some(Boolean);
+}
+
+const sb = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseAnonKey, { global: { fetch: netFetch } });
 
 const state = { session: null, memberships: [], rid: null, team: [], invites: [], recovery: false };
 const me = () => state.memberships.find((m) => m.restaurant_id === state.rid);
@@ -192,15 +241,16 @@ function renderAuth(mode = "login", msg = "") {
 
 /* ---------- Chargement des restaurants de l'utilisateur ---------- */
 async function loadMemberships() {
-  const joined = await sb.rpc("accept_invitations");
-  if (joined.data > 0) toast(joined.data > 1 ? "Tu as rejoint tes restaurants" : "Tu as rejoint ton restaurant");
-  const { data, error } = await sb.from("members")
+  const mine = () => sb.from("members")
     .select("restaurant_id, role, display_name, job_title, restaurants(id, name, city, owner_id, plan, is_demo, food_cost_target, trial_ends_at, billing_period, sub_status, paid_until, stripe_subscription_id, inventory_day)")
     .eq("user_id", state.session.user.id)
     .order("created_at");
+  const [joined, first, adm] = await Promise.all([sb.rpc("accept_invitations"), mine(), sb.rpc("is_kuizo_admin")]);
+  if (joined.data > 0) toast(joined.data > 1 ? "Tu as rejoint tes restaurants" : "Tu as rejoint ton restaurant");
+  const { data, error } = joined.data > 0 ? await mine() : first;
   if (error) throw error;
   state.memberships = data || [];
-  const adm = await sb.rpc("is_kuizo_admin"); state.admin = adm.data === true;
+  state.admin = adm.data === true;
   let saved = null;
   try { saved = localStorage.getItem("kuizo.rid"); } catch {}
   state.rid = state.memberships.some((m) => m.restaurant_id === saved) ? saved : state.memberships[0]?.restaurant_id || null;
@@ -311,11 +361,38 @@ function renderShell() {
   }));
   scrollTo(0, 0);
   const el = document.getElementById("page");
-  Promise.resolve(renderPage(page)).then(() => {
-    if (!pendingOpen || !el.isConnected) return;
-    const p = pendingOpen; pendingOpen = null;
-    if (p.page === page.id && accessOf() !== "fini") p.fn(el);
+  let used = false;
+  ["pointerdown", "keydown", "input"].forEach((t) => el.addEventListener(t, () => { used = true; }, { capture: true, once: true }));
+  const draw = async () => { net.serve++; try { await renderPage(page); } finally { net.serve--; } };
+  net.hits = new Set();
+  const hits = net.hits;
+  draw().then(async () => {
+    if (!el.isConnected) return;
+    if (pendingOpen) {
+      const p = pendingOpen; pendingOpen = null; used = true;
+      if (p.page === page.id && accessOf() !== "fini") p.fn(el);
+    }
+    const changed = hits.size && await netChanged([...hits]);
+    if (changed && el.isConnected && !used && !document.querySelector(".sheet-bg, .kz-veil, .q-bg")) {
+      const y = scrollY;
+      el.style.minHeight = el.offsetHeight + "px";
+      await draw(); scrollTo(0, y); el.style.minHeight = "";
+    }
+    preload();
   });
+}
+
+/* Une fois la première page affichée, les autres se préparent en silence */
+async function preload() {
+  if (net.warm === state.rid || !me() || accessOf() === "fini") return;
+  const rid = net.warm = state.rid, role = myRole();
+  if (!pl.week) pl.week = mondayOf(new Date());
+  const jobs = [role !== "salle" && loadOrders, role !== "salle" && loadFiches, loadPlanning, loadCartes, loadInv, role === "patron" && loadTeam, role === "patron" && (() => { xpMonth(); return loadExports(); })].filter(Boolean);
+  for (const job of jobs) {
+    if (state.rid !== rid) return;
+    net.serve++;
+    try { await job(); } catch { /* la page le dira si on l'ouvre */ } finally { net.serve--; }
+  }
 }
 
 async function renderPage(page) {
@@ -346,7 +423,9 @@ async function openSearch() {
   if (document.querySelector(".q-bg") || document.querySelector(".sheet-bg") || !me()) return;
   closePop();
   const role = myRole(), kitchen = role !== "salle", isP = role === "patron", open = accessOf() !== "fini";
-  const pages = PAGES.filter((p) => p.roles.includes(role)).map((p) => ({ t: p.sub || p.label, s: "Page", i: p.icon, k: p.id === "cartes" ? "menu carte qr code pdf" : p.id === "fiches" ? "menu fiches techniques recettes" : "", go: () => goTo(p.id) }));
+  /* Même ordre que le menu : chaque grande page, suivie de ses onglets */
+  const seen = PAGES.filter((p) => p.roles.includes(role)), kids = (p) => seen.filter((x) => x.parent === p.id);
+  const pages = seen.filter((p) => !p.parent || !seen.some((x) => x.id === p.parent)).flatMap((p) => [p, ...kids(p)]).map((p) => ({ t: p.sub || p.label, s: "", i: p.icon, k: p.id === "cartes" ? "menu carte qr code pdf" : p.id === "fiches" ? "menu fiches techniques recettes" : "", go: () => goTo(p.id) }));
   const acts = !open ? [] : [
     kitchen && { t: "Ajouter un produit", s: "Stock", i: "box", k: "nouveau creer", go: () => goTo("stock", (el) => productForm(el)) },
     kitchen && { t: "Scanner un code-barres", s: "Stock", i: "scan", k: "scan", go: () => goTo("stock", (el) => scanFlow(el)) },
@@ -374,9 +453,10 @@ async function openSearch() {
   const draw = () => {
     const words = normTxt(inp.value).split(/\s+/).filter(Boolean);
     const score = (x) => { const t = normTxt(x.t), all = t + " " + normTxt(x.s) + " " + (x.k || ""); if (!words.every((w) => all.includes(w))) return -1; return (t.startsWith(words[0]) ? 4 : 0) + words.filter((w) => t.includes(w)).length; };
-    list = words.length ? [...acts, ...pages, ...data].map((x) => [score(x), x]).filter(([n]) => n >= 0).sort((a, b) => b[0] - a[0]).slice(0, 9).map(([, x]) => x) : [...acts.slice(0, 5), ...pages.slice(0, 4)];
+    list = words.length ? [...pages, ...acts, ...data].map((x) => [score(x), x]).filter(([n]) => n >= 0).sort((a, b) => b[0] - a[0]).slice(0, 9).map(([, x]) => x) : [...pages, ...acts];
     at = 0;
-    ul.innerHTML = list.length ? list.map((x, n) => `<li role="option" id="q-${n}" data-n="${n}" aria-selected="${n === 0}">${svg(x.i)}<span><b>${esc(x.t)}</b><small>${esc(x.s)}</small></span>${x.tag || ""}</li>`).join("") : `<li class="q-none">Rien à ce nom. Essaie avec un autre mot.</li>`;
+    const cut = words.length ? -1 : pages.length;
+    ul.innerHTML = list.length ? list.map((x, n) => `${n === cut ? `<li class="q-sep" role="presentation">Raccourcis</li>` : ""}<li role="option" id="q-${n}" data-n="${n}" aria-selected="${n === 0}">${svg(x.i)}<span><b>${esc(x.t)}</b>${x.s ? `<small>${esc(x.s)}</small>` : ""}</span>${x.tag || ""}</li>`).join("") : `<li class="q-none">Rien à ce nom. Essaie avec un autre mot.</li>`;
     inp.setAttribute("aria-activedescendant", list.length ? "q-0" : "");
   };
   const move = (d) => {
@@ -384,7 +464,7 @@ async function openSearch() {
     at = (at + d + list.length) % list.length;
     ul.querySelectorAll("[data-n]").forEach((l, n) => l.setAttribute("aria-selected", n === at));
     inp.setAttribute("aria-activedescendant", "q-" + at);
-    ul.children[at].scrollIntoView({ block: "nearest" });
+    ul.querySelector(`[data-n="${at}"]`).scrollIntoView({ block: "nearest" });
   };
   function keys(e) {
     if (e.key === "Escape") { e.preventDefault(); close(); }
@@ -455,16 +535,7 @@ async function renderHome(el) {
     loadPlanning().then(() => null, fail),
     sb.from("daily_specials").select("*").eq("restaurant_id", state.rid).eq("day", todayStr()).maybeSingle(),
     sb.from("shifts").select("*").eq("restaurant_id", state.rid).eq("user_id", uid).gte("day", todayStr()).order("day").order("start_time").limit(6),
-    kitchen ? loadOrders().then(async () => {
-      const [r, i] = await Promise.all([
-        sb.from("recipes").select("*").eq("restaurant_id", state.rid).order("name"),
-        sb.from("recipe_items").select("*").eq("restaurant_id", state.rid)
-      ]);
-      if (r.error) throw r.error;
-      if (i.error) throw i.error;
-      fic.recipes = r.data; fic.items = i.data;
-      return null;
-    }, fail).catch(fail) : null,
+    kitchen ? Promise.all([loadOrders(), loadFiches()]).then(() => null, fail) : null,
     sb.from("inventories").select("id, status, started_at, closed_at").eq("restaurant_id", state.rid).in("status", ["en_cours", "validee"]).order("started_at", { ascending: false }).limit(1)
   ]);
   pl.week = keep;
@@ -1311,7 +1382,7 @@ async function loadStock() {
     sb.from("zones").select("id, name, position").eq("restaurant_id", state.rid).order("position").order("created_at"),
     sb.from("products").select("*").eq("restaurant_id", state.rid).order("name"),
     sb.from("lots").select("id, product_id, qty, dlc, created_at").eq("restaurant_id", state.rid),
-    sb.from("members").select("user_id, display_name").eq("restaurant_id", state.rid),
+    sb.from("members").select("user_id, role, display_name, job_title, created_at").eq("restaurant_id", state.rid).order("created_at"),
     sb.from("suppliers").select("*").eq("restaurant_id", state.rid).order("name"),
     sb.from("product_suppliers").select("product_id, supplier_id, price").eq("restaurant_id", state.rid)
   ]);
@@ -1604,7 +1675,7 @@ async function loadInv() {
   const [c, h, m] = await Promise.all([
     sb.from("inventories").select("*").eq("restaurant_id", state.rid).eq("status", "en_cours").maybeSingle(),
     sb.from("inventories").select("*").eq("restaurant_id", state.rid).eq("status", "validee").order("closed_at", { ascending: false }).limit(24),
-    sb.from("members").select("user_id, display_name").eq("restaurant_id", state.rid)
+    sb.from("members").select("user_id, role, display_name, job_title, created_at").eq("restaurant_id", state.rid).order("created_at")
   ]);
   if (c.error) throw c.error;
   if (h.error) throw h.error;
@@ -1912,7 +1983,7 @@ async function loadExports() {
   const w0 = mondayOf(m0);
   const lastSun = addDays(mondayOf(addDays(m1, -1)), 6);
   const res = await Promise.all([
-    sb.from("members").select("user_id, role, display_name, job_title").eq("restaurant_id", state.rid).order("created_at"),
+    sb.from("members").select("user_id, role, display_name, job_title, created_at").eq("restaurant_id", state.rid).order("created_at"),
     sb.from("member_contracts").select("*").eq("restaurant_id", state.rid),
     sb.from("shifts").select("*").eq("restaurant_id", state.rid).gte("day", ymd(w0)).lte("day", ymd(lastSun)),
     sb.from("time_entries").select("*").eq("restaurant_id", state.rid).gte("clock_in", addDays(w0, -1).toISOString()).lt("clock_in", addDays(lastSun, 1).toISOString()).order("clock_in").limit(5000),
@@ -2005,8 +2076,9 @@ function computeCompta() {
   return { ords, sups, spent: ords.reduce((t, o) => t + o.total, 0), loss, lossValue: loss.reduce((t, l) => t + l.value, 0) };
 }
 
+const xpMonth = () => { if (!xp.month) { const n = new Date(); xp.month = new Date(n.getFullYear(), n.getMonth() - (n.getDate() < 8 ? 1 : 0), 1); } };
 async function renderExports(el) {
-  if (!xp.month) { const n = new Date(); xp.month = new Date(n.getFullYear(), n.getMonth() - (n.getDate() < 8 ? 1 : 0), 1); }
+  xpMonth();
   el.innerHTML = `<div class="page-head"><div><h1>Paie et compta</h1><p>Chargement…</p></div></div>`;
   try { await loadExports(); } catch (e) { el.innerHTML += `<p class="error">${esc(frError(e))}</p>`; return; }
   drawExports(el);
@@ -2302,10 +2374,10 @@ function deliveryHtml(s) {
 }
 
 async function loadOrders() {
-  await loadStock();
   const [o, c] = await Promise.all([
     sb.from("orders").select("*, order_lines(*)").eq("restaurant_id", state.rid).order("created_at", { ascending: false }).limit(300),
-    sb.from("price_changes").select("*").eq("restaurant_id", state.rid).order("created_at", { ascending: false }).limit(50)
+    sb.from("price_changes").select("*").eq("restaurant_id", state.rid).order("created_at", { ascending: false }).limit(50),
+    loadStock()
   ]);
   if (o.error) throw o.error;
   ord.orders = o.data; ord.changes = c.error ? [] : c.data;
@@ -2793,10 +2865,10 @@ const itemsOf = (id) => fic.items.filter((i) => i.recipe_id === id).sort((a, b) 
 const usedIn = (id) => [...new Set(fic.items.filter((i) => i.sub_recipe_id === id).map((i) => recipeOf(i.recipe_id)?.name).filter(Boolean))];
 
 async function loadFiches() {
-  await loadStock();
   const [r, i] = await Promise.all([
     sb.from("recipes").select("*").eq("restaurant_id", state.rid).order("name"),
-    sb.from("recipe_items").select("*").eq("restaurant_id", state.rid)
+    sb.from("recipe_items").select("*").eq("restaurant_id", state.rid),
+    loadStock()
   ]);
   if (r.error) throw r.error;
   if (i.error) throw i.error;
@@ -3322,7 +3394,7 @@ const partOf = (s) => Number(s.start_time.slice(0, 2)) < 16 ? "midi" : "soir";
 async function loadPlanning() {
   const mon = pl.week, sun = addDays(mon, 6), uid = state.session.user.id;
   const res = await Promise.all([
-    sb.from("members").select("user_id, role, display_name, job_title").eq("restaurant_id", state.rid).order("created_at"),
+    sb.from("members").select("user_id, role, display_name, job_title, created_at").eq("restaurant_id", state.rid).order("created_at"),
     sb.from("shifts").select("*").eq("restaurant_id", state.rid).gte("day", ymd(mon)).lte("day", ymd(sun)),
     sb.from("shift_templates").select("*").eq("restaurant_id", state.rid).order("start_time"),
     sb.from("availability").select("*").eq("restaurant_id", state.rid),
@@ -4065,7 +4137,7 @@ sb.auth.onAuthStateChange((event, session) => {
   const uid = session?.user?.id || null;
   if (uid === lastUser && event !== "SIGNED_IN") return;
   if (uid === lastUser && event === "SIGNED_IN" && me()) return;
-  lastUser = uid;
+  lastUser = uid; netReset();
   setTimeout(start, 0);
 });
 
